@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.6: taper generators (pure functions, no DOM).
+// Medication Tapering Calculator v1.7: taper generators (pure functions, no DOM).
 // Each generator suggests once-a-day steps from the products entered; the page puts them in the
 // taper table, where everything stays editable and is checked again like any hand-made step.
 //

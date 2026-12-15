@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.6: optional NZ product presets (data only).
+// Medication Tapering Calculator v1.7: optional NZ product presets (data only).
 // Choosing a preset fills in product rows; everything stays editable and free entry is always
 // available. Products are named by medicine, not brand: brands and funding change often, so the
 // presets carry only strengths, forms and splitting, and each note says to check the product

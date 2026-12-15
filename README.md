@@ -8,7 +8,7 @@ Live at https://www.jackofallorgans.com/tapering/ (shortcode `[tapering_calculat
 
 | Path | What it is |
 |---|---|
-| `index.html`, `styles.css`, `app.js` | The calculator page (v1.4). Runs inside an iframe on the site. |
+| `index.html`, `styles.css`, `app.js` | The calculator page: form, results, printable handout and clinical note. Runs inside an iframe on the site; no external scripts. |
 | `taper-engine.js` | Calculations: pure functions, no page access. |
 | `products.js` | Optional NZ product presets by generic name (no brands), each with its source and check date (data only). |
 | `generators.js` | "Build a taper": linear, percentage (hyperbolic) and chapter 46 SSRI generators (pure functions, with Table 46-1). |

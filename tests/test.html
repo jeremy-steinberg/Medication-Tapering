@@ -418,6 +418,24 @@
     ok(r.notes.some(n => /below the minimum dose/.test(n)), "says so");
   });
 
+  // ---- Date ranges and clinical note (v1.7) ----
+  test("buildRanges: one row per step with dates, mg a day and what to take", () => {
+    const plan = times([tab(5)], [tp("t5", 7, [[2.5, "night"], [10, "morning"]]), tp("t5", 3, [[5, "morning"]])]);
+    expectEq(E.buildRanges(plan, new Date(2027, 11, 28)), [
+      { step: 1, from: "28-12-2027", to: "03-01-2028", days: 7, mgPerDay: 12.5, take: "2 × 5 mg tablets (10 mg) in the morning and ½ of a 5 mg tablet (2.5 mg) at night" },
+      { step: 2, from: "04-01-2028", to: "06-01-2028", days: 3, mgPerDay: 5, take: "1 × 5 mg tablet (5 mg) in the morning" }
+    ]);
+    const twice = perDay([tab(5)], [st("t5", 2.5, 2, 1)]);
+    expectEq(E.buildRanges(twice, START)[0].mgPerDay, 5, "times a day counted");
+  });
+  test("clinicalNote: names products when labels differ, adds warnings", () => {
+    const plan = perDay([{ id: "c", type: "capsule", strength: 20, label: "Fluoxetine" }, tab(20, 2, "d", "Fluoxetine dispersible")], [st("c", 20, 1, 14), st("d", 10, 1, 14), st("d", 20, 1, 1)]);
+    const note = E.clinicalNote(plan, START, {});
+    ok(/^Medication taper: 29 days, 04-01-2027 to 01-02-2027\./.test(note), "default name and dates");
+    ok(/2\. 18-01-2027 to 31-01-2027 \(14 days\), 10 mg a day: ½ of a 20 mg tablet \(10 mg, Fluoxetine dispersible\) once a day/.test(note), "step with product name");
+    ok(/Notes:\n- .*higher/.test(note), "rise between steps noted");
+  });
+
   // ---- Dates ----
   test("parseISODate accepts real dates only", () => {
     expectEq(E.formatDate(E.parseISODate("2027-01-04")), "04-01-2027");

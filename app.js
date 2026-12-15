@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.6: page logic (products, steps, results, PDF).
+// Medication Tapering Calculator v1.7: page logic (products, steps, results, handout, clinical note).
 // Calculations are in taper-engine.js. Nothing entered leaves the browser.
 (function () {
   "use strict";
@@ -135,7 +135,7 @@
     refreshProducts();
     if (G && G.TABLE_46_1[preset.id]) { $("#genMethod").value = "ssri"; showMethod(); $("#genDrug").value = preset.id; showDrug(); }
     else if (preset.id === "venlafaxine") { $("#genMethod").value = "percentage"; showMethod(); }
-    else if (preset.id === "prednisone" || preset.id === "prednisolone-liquid") { $("#genMethod").value = "steroid"; showMethod(); }
+    else if (preset.id === "prednisone" || preset.id === "prednisolone-liquid") { $("#genMethod").value = "steroid"; showMethod(); $("#includeSickDay").checked = true; }
     openGuidance(preset.id);
   }
 
@@ -416,10 +416,22 @@
     if (warn.length) listInto($("#formWarnings"), warn);
   }
 
-  // ---- PDF ----
+  // ---- Handout and clinical note ----
 
-  function downloadPDF() {
+  const VERSION = (document.title.match(/\(v([\d.]+)\)/) || [])[1] || "";
+
+  const SICK_DAY = [
+    "If you are unwell with a fever, need antibiotics or have to stay in bed, and your dose is under 10 mg a day: take 10 mg a day (as one dose, or split into two) for 2 to 5 days until you are well, then go back to your schedule. Tell your doctor.",
+    "If you are vomiting or have diarrhoea and can't keep your tablets down, get medical help the same day: you may need an injection.",
+    "If you feel faint, very weak, confused or collapse, call 111.",
+    "For some months after finishing, the same can apply: if you are unwell, contact your doctor, who may give you steroid for a few days.",
+    "Carry your steroid card, and tell any doctor, dentist or nurse treating you that you take, or recently took, steroids."
+  ];
+
+  // Checks the plan and the start date; shows problems beside the buttons. Returns the plan or null.
+  function readyPlan() {
     clearMessages();
+    $("#copyStatus").hidden = true;
     const plan = readPlan();
     const problems = E.validate(plan);
     const startDate = E.parseISODate($("#startDatePicker").value);
@@ -428,85 +440,116 @@
     if (messages.length) {
       showMessages($("#pdfMessages"), messages, problems);
       if (!startDate) $("#startDatePicker").classList.add("tc-invalid");
-      return;
+      return null;
     }
-    if (!window.jspdf) {
-      showMessages($("#pdfMessages"), ["The PDF library could not be loaded (it comes from cdnjs.cloudflare.com). Check the internet connection or network filter and reload the page."], []);
-      return;
-    }
-    createPDF(E.buildSchedule(plan, startDate), $("#medicationName").value.trim(), plan.style);
+    return { plan, startDate };
   }
 
-  // Date | Dose | Times per Day or Time of Day, one row per entry (as v1.0).
-  function createPDF(schedule, medicationName, dosingStyle) {
-    const { jsPDF } = window.jspdf;
-    const doc = new jsPDF();
-    const pageWidth = doc.internal.pageSize.getWidth();
-    const pageHeight = doc.internal.pageSize.getHeight();
-    const margin = 14;
-    const lineHeight = 10;
-    const headerHeight = 22;
-    let yOffset = 30;
-    const dateColX = margin;
-    const doseColX = 44;
-    const thirdColX = 150;
-    const thirdHeader = dosingStyle === "times" ? "Time of Day" : "Times per Day";
+  const el = (tag, text, cls) => {
+    const x = document.createElement(tag);
+    if (text !== undefined) x.textContent = text;
+    if (cls) x.className = cls;
+    return x;
+  };
 
-    doc.setFont("Helvetica", "");
+  function table(headers, rows, cls) {
+    const t = el("table", undefined, cls);
+    const head = t.createTHead().insertRow();
+    for (const h of headers) { const th = el("th", h); th.scope = "col"; head.appendChild(th); }
+    const body = t.createTBody();
+    for (const r of rows) {
+      const tr = body.insertRow();
+      for (const c of r) tr.appendChild(el("td", c));
+    }
+    return t;
+  }
 
-    const addTitle = () => {
-      doc.setFontSize(18);
-      const title = "Medication Schedule";
-      doc.text(title, margin, headerHeight);
-      if (medicationName) {
-        const x = margin + doc.getTextWidth(title) + 5;
-        const forText = `for ${medicationName}`;
-        doc.setFontSize(14);
-        while (doc.getTextWidth(forText) + x > pageWidth - margin && doc.getFontSize() > 6) {
-          doc.setFontSize(doc.getFontSize() - 1);
+  // Fills #handout (shown only when printing).
+  function buildHandout(plan, startDate) {
+    const box = $("#handout");
+    box.textContent = "";
+    const name = $("#medicationName").value.trim();
+    const ranges = E.buildRanges(plan, startDate);
+    const r = E.calculate(plan);
+    box.appendChild(el("h1", name ? `${name}: your reducing schedule` : "Your reducing schedule"));
+    box.appendChild(el("p", `Starts ${ranges[0].from}, finishes ${ranges[ranges.length - 1].to} (${r.totalDuration} ${r.totalDuration === 1 ? "day" : "days"}).`, "tc-h-meta"));
+    box.appendChild(table(["Dates", "Each day, take", "Total a day"],
+      ranges.map(x => [`${x.from} to ${x.to}\n(${x.days} ${x.days === 1 ? "day" : "days"})`, x.take, E.formatMg(x.mgPerDay)]), "tc-h-table"));
+
+    const notes = $("#patientNotes").value.trim();
+    const advice = el("div", undefined, "tc-h-advice");
+    advice.appendChild(el("h2", "Please note"));
+    const ul = el("ul");
+    if (notes) for (const line of notes.split(/\n+/)) ul.appendChild(el("li", line));
+    ul.appendChild(el("li", "Follow the dates above. Don't stop suddenly or change the doses without talking to your prescriber."));
+    ul.appendChild(el("li", "If you feel unwell or have new or worse symptoms while reducing, contact your prescriber: the schedule can be slowed down or paused."));
+    advice.appendChild(ul);
+    box.appendChild(advice);
+
+    if ($("#includeSickDay").checked) {
+      const sick = el("div", undefined, "tc-h-advice");
+      sick.appendChild(el("h2", "Steroids: if you are unwell (sick-day rules)"));
+      const list = el("ul");
+      for (const t of SICK_DAY) list.appendChild(el("li", t));
+      sick.appendChild(list);
+      box.appendChild(sick);
+    }
+
+    if ($("#includeTickList").checked) {
+      const ticks = el("div", undefined, "tc-h-ticks");
+      ticks.appendChild(el("h2", "Daily tick list"));
+      const rows = [];
+      const day = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+      for (const x of ranges) {
+        for (let i = 0; i < x.days; i++) {
+          rows.push([E.formatDate(day), x.take, "\u2610"]);
+          day.setDate(day.getDate() + 1);
         }
-        doc.text(forText, x, headerHeight);
       }
-      doc.setFontSize(11);
+      ticks.appendChild(table(["Date", "Take", "Done"], rows, "tc-h-table tc-h-ticktable"));
+      box.appendChild(ticks);
+    }
+    box.appendChild(el("p", `Prepared ${E.formatDate(new Date())} with the Medication Tapering Calculator v${VERSION} (jackofallorgans.com). A guide only: follow your prescriber's instructions.`, "tc-h-foot"));
+  }
+
+  function printHandout() {
+    const ready = readyPlan();
+    if (!ready) return;
+    buildHandout(ready.plan, ready.startDate);
+    window.print();
+  }
+
+  function showNote() {
+    const ready = readyPlan();
+    if (!ready) return null;
+    const text = E.clinicalNote(ready.plan, ready.startDate, { medication: $("#medicationName").value });
+    $("#clinicalNote").value = text;
+    $("#noteBox").hidden = false;
+    return text;
+  }
+
+  // Copies the note; if the browser blocks the clipboard (it can inside a frame), the note stays
+  // selected in the box below the buttons for a manual copy.
+  function copyNote() {
+    const text = showNote();
+    if (text === null) return;
+    const status = $("#copyStatus");
+    const manual = () => {
+      const box = $("#clinicalNote");
+      box.focus();
+      box.select();
+      let copied = false;
+      try { copied = document.execCommand("copy"); } catch (e) { copied = false; } // older route, still allowed in most frames
+      status.textContent = copied ? "Clinical note copied. It is also shown below."
+        : "Couldn't copy automatically: the note is selected below, press Ctrl+C (or Cmd+C).";
+      status.hidden = false;
     };
-
-    const addColumnHeaders = () => {
-      doc.setFontSize(12);
-      doc.text("Date", dateColX, yOffset);
-      doc.text("Dose", doseColX, yOffset);
-      doc.text(thirdHeader, thirdColX, yOffset);
-      yOffset += lineHeight;
-      doc.setFontSize(11);
-    };
-
-    const addPageNumber = () => {
-      doc.setFontSize(10);
-      doc.text(`Page ${doc.internal.getNumberOfPages()}`, pageWidth - margin, pageHeight - margin);
-      doc.setFontSize(11);
-    };
-
-    addTitle();
-    addColumnHeaders();
-
-    schedule.forEach((entry, index) => {
-      if (index % 2 === 0) {
-        doc.setFillColor(240, 240, 240);
-        doc.rect(margin, yOffset, pageWidth - 2 * margin, lineHeight, "F");
-      }
-      doc.text(entry.date, dateColX, yOffset + lineHeight / 2);
-      doc.text(entry.dosage, doseColX, yOffset + lineHeight / 2);
-      doc.text(dosingStyle === "times" ? entry.timeOfDay : entry.frequency, thirdColX, yOffset + lineHeight / 2);
-      yOffset += lineHeight;
-      if (yOffset >= pageHeight - margin) {
-        addPageNumber();
-        doc.addPage();
-        yOffset = margin + headerHeight;
-        addColumnHeaders();
-      }
-    });
-
-    addPageNumber();
-    doc.save("tapering_schedule.pdf");
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        status.textContent = "Clinical note copied. It is also shown below.";
+        status.hidden = false;
+      }, manual);
+    } else manual();
   }
 
   // ---- Wiring ----
@@ -529,7 +572,7 @@
     $("#genMethod").addEventListener("change", showMethod);
     $("#genMethod").addEventListener("change", () => {
       const m = $("#genMethod").value;
-      if (m === "steroid") openGuidance("prednisone");
+      if (m === "steroid") { openGuidance("prednisone"); $("#includeSickDay").checked = true; }
       else if (m === "ssri") openGuidance("ssri");
     });
     $("#genDrug").addEventListener("change", showDrug);
@@ -546,7 +589,8 @@
     $("#addProductButton").addEventListener("click", () => addProduct({ type: "tablet" }));
     $("#addTaperStepButton").addEventListener("click", addStep);
     $("#calculateButton").addEventListener("click", calculate);
-    $("#downloadPDFButton").addEventListener("click", downloadPDF);
+    $("#printHandoutButton").addEventListener("click", printHandout);
+    $("#copyNoteButton").addEventListener("click", copyNote);
     $("#taperForm").addEventListener("submit", e => { e.preventDefault(); calculate(); });
 
     $("#productList").addEventListener("click", e => {
@@ -585,7 +629,7 @@
   }
 
   // For the page tests and later phases (generators fill the form through these).
-  window.TaperApp = { addProduct, addPreset, addStep, addPair, readPlan, calculate, refreshProducts, previewTaper, applyTaper };
+  window.TaperApp = { addProduct, addPreset, addStep, addPair, readPlan, calculate, refreshProducts, previewTaper, applyTaper, buildHandout, showNote };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();

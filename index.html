@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v1.7 (15 Dec 2026): outputs. The jsPDF download is replaced by a printable handout built in the page (date ranges, one row per step, strengths always named; optional patient notes, daily tick list on its own pages, and steroid sick-day advice from the ESE/ES 2024 guideline, ticked automatically for the steroid presets or method) and a clinical note to copy into the record (dates, sig, dispense quantities, steps, warnings). No external scripts: the page makes no network calls. -->
 <!-- v1.6 (15 Dec 2026): clinical content. "Build a taper" gains the prednisone/prednisolone taper from the ESE/Endocrine Society 2024 guideline (Table 4: weekly cuts above 20 mg, 2.5 mg then 1 mg cuts, 1 mg every 4 weeks from 5 mg, or hold at 5 mg). New "Clinical guidance and sources" section: antidepressant withdrawal vs relapse and what to do (chapter 46, NHS SPS); steroid withdrawal syndrome, morning cortisol, sick-day rules and adrenal crisis (ESE/ES 2024, read in full); sources with editions and dates; independent-tool notice. Choosing a medicine opens its guidance. -->
 <!-- v1.5 (15 Dec 2026): "Build a taper" suggests once-a-day steps from the products entered: the same amount each time, a percentage of the current dose (hyperbolic), or the chapter 46 SSRI taper (linear to the minimum dose, then Table 46-1). Preview first; the steps replace the schedule and stay editable. Doses no product can give get an "other" product (liquid or compounded from a pharmacy). Product names now always show the strength, so products of one brand can be told apart. -->
 <!-- v1.4 (15 Dec 2026): optional NZ product presets (prednisone tablets, prednisolone oral liquid, citalopram, escitalopram, fluoxetine, paroxetine, sertraline). Each fills in product rows with the splitting the data sheet supports, the brand, and a note on its source and funding; all stay editable. -->
@@ -10,8 +11,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Medication Tapering Calculator (v1.6)</title>
-  <link rel="stylesheet" href="styles.css?v=1.6">
+  <title>Medication Tapering Calculator (v1.7)</title>
+  <link rel="stylesheet" href="styles.css?v=1.7">
 </head>
 <body>
 <div id="taperingCalculator">
@@ -26,6 +27,7 @@
     <p><strong>NZ products:</strong> optionally fill in the NZ brands and strengths for prednisone, prednisolone oral liquid, citalopram, escitalopram, fluoxetine, paroxetine or sertraline. Each sets the splitting its data sheet supports and shows where the facts come from. Check them, and remove strengths you won't use.</p>
     <p><strong>Build a taper:</strong> optional. Suggests steps from the products entered: the chapter 46 SSRI taper, the ESE/Endocrine Society 2024 steroid taper, a percentage of the current dose, or the same amount each time. Clinical guidance and sources are at the bottom of the page.</p>
     <p><strong>Dosing:</strong> the same dose a number of times a day, or different doses at set times of day. Doses are always entered in mg and are checked against the product chosen.</p>
+    <p><strong>Handout and note:</strong> print a schedule for the patient with date ranges (and, if wanted, a daily tick list), or copy a note for the clinical record. The PDF download of earlier versions is replaced by printing ("Save as PDF" makes a file).</p>
     <p>Please ensure accurate input of medication strengths and dosages to generate a precise tapering plan. Remember, this calculator is a guide only.</p>
   </div>
 
@@ -109,13 +111,26 @@
   </div>
 
   <div class="scheduleStartBox">
-    <h2>Schedule PDF Download:</h2>
-    <p><label for="medicationName">Medication Name (optional):</label>
-      <input type="text" id="medicationName" name="medication-name"></p>
-    <p><label for="startDatePicker">Select Start Date:</label>
+    <h2>Handout and clinical note:</h2>
+    <p><label for="medicationName">Medicine name (optional):</label>
+      <input type="text" id="medicationName" name="medication-name" placeholder="e.g. Prednisone"></p>
+    <p><label for="startDatePicker">Start date:</label>
       <input type="date" id="startDatePicker" name="start-date" required></p>
+    <p><label for="patientNotes">Notes for the patient (optional, printed on the handout):</label>
+      <textarea id="patientNotes" rows="3" placeholder="e.g. Take in the morning with food. Call the practice if you feel unwell."></textarea></p>
+    <div class="input-group tc-check"><label for="includeTickList"><input type="checkbox" id="includeTickList"> Add a daily tick list (one line a day; may run to several pages)</label></div>
+    <div class="input-group tc-check"><label for="includeSickDay"><input type="checkbox" id="includeSickDay"> Add steroid sick-day advice (ESE/Endocrine Society 2024)</label></div>
     <div id="pdfMessages" class="tc-messages" role="alert" aria-live="assertive" hidden></div>
-    <button type="button" id="downloadPDFButton">Download Schedule as PDF</button>
+    <div class="tc-output-buttons">
+      <button type="button" id="printHandoutButton">Print handout</button>
+      <button type="button" id="copyNoteButton" class="tc-secondary">Copy clinical note</button>
+    </div>
+    <p id="copyStatus" class="tc-hint" aria-live="polite" hidden></p>
+    <p class="tc-hint">The handout prints from this page (choose "Save as PDF" in the print window for a file). Nothing is sent anywhere.</p>
+    <div id="noteBox" hidden>
+      <label for="clinicalNote">Clinical note:</label>
+      <textarea id="clinicalNote" rows="10" readonly></textarea>
+    </div>
   </div>
 
   <details id="guidance" class="tc-guidance">
@@ -161,9 +176,11 @@
     </details>
   </details>
 
+  <section id="handout" class="tc-print-only" aria-hidden="true"></section>
+
   <div id="calc_source">
     <p>Calculator written by Dr Jeremy Steinberg, GP, Auckland, <a href="https://www.jackofallorgans.com/contact" target="_top">contact</a> for suggestions.</p>
-    <p>Medication Tapering Calculator v1.6, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
+    <p>Medication Tapering Calculator v1.7, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
   </div>
 </div>
 
@@ -231,11 +248,10 @@
   </div>
 </template>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="taper-engine.js?v=1.6"></script>
-<script src="products.js?v=1.6"></script>
-<script src="generators.js?v=1.6"></script>
-<script src="app.js?v=1.6"></script>
-<script src="frame-height.js?v=1.6"></script>
+<script src="taper-engine.js?v=1.7"></script>
+<script src="products.js?v=1.7"></script>
+<script src="generators.js?v=1.7"></script>
+<script src="app.js?v=1.7"></script>
+<script src="frame-height.js?v=1.7"></script>
 </body>
 </html>
