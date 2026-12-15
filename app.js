@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.9: page logic (products, steps, results, handout, clinical note).
+// Medication Tapering Calculator v2.0: page logic (products, steps, results, handout, clinical note).
 // Calculations are in taper-engine.js. Nothing entered leaves the browser.
 (function () {
   "use strict";
@@ -80,6 +80,9 @@
       el.querySelector(".tc-remove-product").setAttribute("aria-label", `Remove product ${i + 1}`);
     });
     const options = els.map((el, i) => ({ id: el.dataset.id, text: productName(el, i) }));
+    // Two or more tablet or capsule strengths can be combined in one dose (v2.0).
+    const solids = els.map(readProduct).filter(p => (p.type === "tablet" || p.type === "capsule") && Number.isFinite(p.strength) && p.strength > 0);
+    if (solids.length > 1) options.push({ id: E.COMBINE, text: "Combined strengths: fewest tablets or capsules" });
     for (const sel of $$(".tc-product-select")) {
       const keep = sel.value;
       sel.textContent = "";
@@ -258,18 +261,19 @@
     const method = $("#genMethod").value;
     if (method === "ssri") {
       return { method, products, drug: $("#genDrug").value, start: genNum("#genStart"), linearStep: genNum("#genLinearStep"),
-        linearEvery: genNum("#genLinearEvery"), tailEvery: genNum("#genTailEvery") };
+        linearEvery: genNum("#genLinearEvery"), tailEvery: genNum("#genTailEvery"), combine: $("#genCombine").checked };
     }
     const times = TIMES[$("#genTimes").value] || null;
     const maxPerWeek = genNum("#genMaxPerWeek");
+    const combine = $("#genCombine").checked;
     if (method === "percentage") {
-      return { method, products, start: genNum("#genStart"), percent: genNum("#genPercent"), every: genNum("#genEvery"), stopBelow: genNum("#genStopBelow"), allowOther: $("#genAllowOther").checked, times, maxPerWeek };
+      return { method, products, start: genNum("#genStart"), percent: genNum("#genPercent"), every: genNum("#genEvery"), stopBelow: genNum("#genStopBelow"), allowOther: $("#genAllowOther").checked, times, maxPerWeek, combine };
     }
     if (method === "steroid") {
       return { method, products, start: genNum("#genStart"), stepAbove40: genNum("#genStepAbove40"), every10to20: genNum("#genEvery10to20"),
-        every5to10: genNum("#genEvery5to10"), below5: $("#genBelow5").value };
+        every5to10: genNum("#genEvery5to10"), below5: $("#genBelow5").value, combine };
     }
-    return { method, products, start: genNum("#genStart"), step: genNum("#genStep"), every: genNum("#genEvery"), end: genNum("#genEnd"), times, maxPerWeek };
+    return { method, products, start: genNum("#genStart"), step: genNum("#genStep"), every: genNum("#genEvery"), end: genNum("#genEnd"), times, maxPerWeek, combine };
   }
 
   const OTHER_LABEL = "Liquid or compounded product from a pharmacy";
@@ -292,12 +296,13 @@
 
     const names = {};
     productEls().forEach((el, i) => { names[el.dataset.id] = `Product ${i + 1}: ${E.describeProduct(readProduct(el))}`; });
+    names[E.COMBINE] = "Combined: ";
     const body = $("#genPreview tbody");
     body.textContent = "";
     result.steps.forEach((s, i) => {
       const tr = document.createElement("tr");
-      const p = plan.products.find(x => x.id === s.productId);
-      // "Product 2: 1½ × 50 mg tablets" (the mg are in their own column)
+      const p = s.productId === E.COMBINE ? E.combinedProduct(plan.products) : plan.products.find(x => x.id === s.productId);
+      // "Product 2: 1½ × 50 mg tablets", "Combined: 1 × 5 mg tablet + 4 × 1 mg tablets" (the mg are in their own column)
       const amountOf = d => (p ? (E.scheduleDosage(d, p).match(/\((.*)\)$/) || [])[1] : null) || "as labelled";
       // Split doses: "Product 3: morning 2 × 100 mg capsules (200 mg), night ..."
       const amount = s.pairs ? s.pairs.map(x => `${TIME_NAMES[x.time].toLowerCase()} ${amountOf(x.dose)}${p ? ` (${E.formatNumber(x.dose)} mg)` : ` ${E.formatNumber(x.dose)} mg`}`).join(", ") : amountOf(s.dose);

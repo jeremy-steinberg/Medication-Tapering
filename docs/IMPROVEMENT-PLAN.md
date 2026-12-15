@@ -166,6 +166,7 @@ Each phase ends with: tests passing, `COMPLETION.md` updated (iteration log row,
 | **6. Outputs** (done 15 Dec 2026, v1.7; chart not done) | What the prescriber and patient take away | Clinical note; printable handout with date ranges and calendar option (multi-page allowed, clean page breaks); drop jsPDF (D3); optional chart. | Handout prints cleanly on A4 for a long taper (header repeats, no step split across pages); no network calls (checked in the network panel). |
 | **7. Polish and release** (done in the repo 15 Dec 2026, v1.8; upload is Jeremy's) | Ship it | 375px mobile check; preview through `preview.ps1` (height grows and shrinks); package with `make-zip.ps1 -Folder tapering-calculator`; hand over upload steps; audit round; live check after upload. | Zip handed over, live page checked. |
 | **Extension: more medicines** (done in the repo 15 Dec 2026, v1.9) | Jeremy's request after phase 7 | Amitriptyline, nortriptyline, gabapentin and pregabalin presets with builder settings; doses split across the day; weekly reduction limit flag; guidance from bpac 2024 and NHS SPS. | Tests pass; zip handed over. |
+| **Extension: combined strengths** (done in the repo 15 Dec 2026, v2.0) | Jeremy said yes to combining strengths | A dose may use several tablet or capsule strengths with the fewest pieces; steps and all generators; sig, quantities, handout and note name every strength. | Tests pass; zip handed over. |
 
 Phases 1–2 could ship on their own as a safe update before the bigger work.
 
