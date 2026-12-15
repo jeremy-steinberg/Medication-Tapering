@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v2.1: taper generators (pure functions, no DOM).
+// Medication Tapering Calculator v2.2: taper generators (pure functions, no DOM).
 // Each generator suggests once-a-day steps from the products entered; the page puts them in the
 // taper table, where everything stays editable and is checked again like any hand-made step.
 //
@@ -12,7 +12,8 @@
 //                     guideline on glucocorticoid-induced adrenal insufficiency, Table 4
 //
 // Each returns { steps: [{ productId, dose, frequency: 1, duration }], notes: [...], cautions,
-// needOther, error }. cautions (v2.1) are what the prescriber must look at and accept before the
+// needOther, finalAction, error }. finalAction (v2.2) is "stop", or "review" when a steroid taper
+// holds at 5 mg. cautions (v2.1) are what the prescriber must look at and accept before the
 // steps are used (cuts larger than asked for, intervals shorter than the method's advice). Every
 // generator starts on exactly the current dose or refuses (v2.1), and refuses a taper of more than
 // 60 steps rather than cut it short. Every generator takes o.combine (v2.0): with two or more tablet or capsule strengths, a
@@ -27,7 +28,7 @@
   const MAX_UNITS = 10; // never suggest more than 10 tablets or capsules in one dose
   const r6 = x => Math.round(x * 1e6) / 1e6;
   const isNum = x => typeof x === "number" && Number.isFinite(x);
-  const fmt = x => parseFloat(x.toFixed(2)).toString();
+  const fmt = x => parseFloat(x.toFixed(3)).toString(); // as the engine shows doses (v2.2: 0.125, not 0.13)
   const E = root.TaperEngine || (typeof require === "function" ? require("./taper-engine.js") : null);
   const COMBINE = "combine";
 
@@ -213,33 +214,79 @@
     }
     if (times.length > 1) {
       result.notes.push(`Each dose is the daily total split across ${times.length === 2 ? "two" : times.length === 3 ? "three" : times.length} doses (${times.join(", ")}), as evenly as the products allow; any extra goes to the night dose first.${dropped ? " Once the daily total is too small to split, a dose is dropped (the middle of the day first, then the morning), so the taper ends on one dose at night." : ""}`);
-      if (result.steps.some(s => s.productId === null)) result.notes.push("Doses for the \"Other\" product are put once a day at night: change this if it should be split.");
+      if (result.steps.some(s => s.productId === null)) (result.cautions = result.cautions || []).push("Doses for the \"Other\" (compounded) product are put once a day at night, not split like the others. Accept this, or change those steps if the dose should be split.");
     }
     return result;
   }
 
-  // A note when a step cuts more than o.maxPerWeek mg a week (e.g. 300 mg gabapentin, bpac 2024).
-  function weeklyLimit(result, o) {
-    if (result.error || !(isNum(o.maxPerWeek) && o.maxPerWeek > 0)) return result;
-    const over = [];
-    for (let i = 1; i < result.steps.length; i++) {
-      const a = result.steps[i - 1];
-      const perWeek = (a.dose - result.steps[i].dose) * 7 / Math.max(7, a.duration);
-      if (perWeek > o.maxPerWeek + EPS) over.push(i + 1);
+  // The largest fall in the daily dose over any 7 days (v2.2), against o.maxPerWeek mg (e.g. 300 mg
+  // gabapentin, bpac 2024). Every reduction inside the 7 days counts, and so does the drop to
+  // nothing after the last step when the taper stops (toZero). Returns a caution or null.
+  function weeklyCaution(steps, maxPerWeek, toZero) {
+    if (!(isNum(maxPerWeek) && maxPerWeek > 0) || !steps.length) return null;
+    const daily = [];
+    const stepOfDay = [];
+    steps.forEach((st, i) => { for (let d = 0; d < st.duration; d++) { daily.push(st.dose); stepOfDay.push(i); } });
+    if (toZero) for (let d = 0; d < 7; d++) { daily.push(0); stepOfDay.push(steps.length); }
+    let worst = null;
+    const over = new Set();
+    // daily[t] - daily[t + 7] is every cut made on days t + 1 to t + 7.
+    for (let t = 0; t + 7 < daily.length; t++) {
+      const cut = r6(daily[t] - daily[t + 7]);
+      if (cut <= maxPerWeek + EPS) continue;
+      if (!worst || cut > worst.cut + EPS) worst = { cut, from: daily[t], to: daily[t + 7] };
+      for (let k = t + 1; k <= t + 7; k++) if (daily[k] < daily[k - 1] - EPS) over.add(stepOfDay[k]);
     }
-    if (over.length) (result.cautions = result.cautions || []).push(`Step${over.length > 1 ? "s" : ""} ${over.join(", ")} cut${over.length > 1 ? "" : "s"} more than ${fmt(o.maxPerWeek)} mg a week, the largest reduction set. Use a smaller percentage or more days at each dose, or accept it.`);
+    if (!worst) return null;
+    const idx = [...over].sort((a, b) => a - b);
+    const named = idx.filter(i => i < steps.length).map(i => i + 1);
+    // "steps 2 to 9, 12"
+    const runs = [];
+    for (const n of named) { const r = runs[runs.length - 1]; if (r && n === r[1] + 1) r[1] = n; else runs.push([n, n]); }
+    const list = runs.map(([a, b]) => (a === b ? `${a}` : b === a + 1 ? `${a}, ${b}` : `${a} to ${b}`)).join(", ");
+    const where = [named.length ? `step${named.length > 1 ? "s" : ""} ${list}` : "", idx.includes(steps.length) ? "stopping after the last step" : ""].filter(Boolean).join(" and ");
+    return `The dose falls by up to ${fmt(worst.cut)} mg in 7 days (${fmt(worst.from)} to ${fmt(worst.to)} mg a day; ${where}), more than the ${fmt(maxPerWeek)} mg a week set as the largest reduction. Use a smaller reduction or more days at each dose, or accept it.`;
+  }
+  function weeklyLimit(result, o) {
+    if (result.error) return result;
+    const c = weeklyCaution(result.steps, o.maxPerWeek, (result.finalAction || "stop") === "stop");
+    if (c) (result.cautions = result.cautions || []).push(c);
     return result;
+  }
+
+  // Cautions for steps edited by hand after "Build a taper" (v2.2): the same checks the builder
+  // makes, against the settings it was built with. steps: [{ dose (mg a day), duration }].
+  function checkSteps(steps, o, finalAction) {
+    const out = [];
+    if (!o || !steps.length) return out;
+    const weekly = weeklyCaution(steps, o.maxPerWeek, (finalAction || "stop") === "stop");
+    if (weekly) out.push(weekly);
+    for (let i = 1; i < steps.length; i++) {
+      const a = steps[i - 1].dose;
+      const b = steps[i].dose;
+      if (o.method === "percentage" && isNum(o.percent) && a > EPS && b < a - EPS) {
+        const cut = 100 * (a - b) / a;
+        if (cut > o.percent * 1.5 + EPS) out.push(`Step ${i + 1}: ${fmt(a)} to ${fmt(b)} mg is a ${Math.round(cut)}% cut, more than 1.5 times the ${fmt(o.percent)}% the taper was built with.`);
+      }
+    }
+    const shortest = o.method === "ssri" ? 14 : o.method === "steroid" ? 7 : 0;
+    const last = o.method === "steroid" ? steps.length - 1 : steps.length;
+    const short = steps.slice(0, last).map((st, i) => (st.duration < shortest ? i + 1 : 0)).filter(Boolean);
+    if (short.length) out.push(`Step${short.length > 1 ? "s" : ""} ${short.join(", ")} ${short.length > 1 ? "last" : "lasts"} less than ${shortest === 14 ? "2 weeks, the shortest chapter 46 advises" : "a week, the shortest the ESE/Endocrine Society 2024 taper uses"}.`);
+    return out;
   }
 
   // ---- Safety checks shared by every generator (v2.1) ----
-  // The first step is the current dose, exactly (except an SSRI taper that starts below the
-  // table's minimum dose, which starts at the next table dose down); at most MAX_STEPS steps.
-  function finish(r, o, startsBelow) {
+  // The first step is the current dose, exactly (v2.2: no exceptions); at least one step and at
+  // most MAX_STEPS; finalAction is what happens after the last step ("stop" unless set).
+  function finish(r, o) {
     r.cautions = r.cautions || [];
     if (r.error) return r;
+    if (!r.steps.length) return { ...r, error: "No step could be made from this dose with these products." };
+    r.finalAction = r.finalAction || "stop";
     if (r.steps.length >= MAX_STEPS) return { ...r, steps: [], error: `This needs ${MAX_STEPS} steps or more, which is too long to plan in one go. Use a larger reduction, more days at each dose, or a higher dose to stop at.` };
     const first = r.steps[0];
-    if (first && !startsBelow && Math.abs(first.dose - o.start) > EPS) {
+    if (first && Math.abs(first.dose - o.start) > EPS) {
       return { ...r, steps: [], error: `${fmt(o.start)} mg, the current dose, can't be given exactly with these products (the nearest is ${fmt(first.dose)} mg). Check the current dose, or add a product that gives it (another strength, halves or a liquid).` };
     }
     return r;
@@ -268,6 +315,7 @@
     if (o.end > o.start + EPS) return { steps: [], notes: [], needOther: [], error: "The last dose must not be above the starting dose." };
     const steps = [];
     const notes = [];
+    const cautions = [];
     let target = o.start;
     let prev = firstPrev(o.start);
     while (target >= o.end - EPS && steps.length < MAX_STEPS) {
@@ -276,7 +324,7 @@
         if (!steps.length) return { steps: [], notes: [], needOther: [], error: cantStart(o.start) };
         break;
       }
-      if (steps.length && pick.dose < o.end - EPS) { notes.push(`${fmt(target)} mg can't be given with these products, and the next dose down (${fmt(pick.dose)} mg) is below the last dose, so the taper stops at ${fmt(prev)} mg.`); break; }
+      if (steps.length && pick.dose < o.end - EPS) { cautions.push(`${fmt(target)} mg can't be given with these products, and the next dose down (${fmt(pick.dose)} mg) is below the last dose asked for, so the taper ends at ${fmt(prev)} mg, not ${fmt(o.end)} mg.`); break; }
       if (Math.abs(pick.dose - target) > EPS) notes.push(`${fmt(target)} mg can't be given with these products; ${fmt(pick.dose)} mg is used instead.`);
       steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration: o.every });
       prev = pick.dose;
@@ -289,9 +337,9 @@
       if (last) {
         steps.push({ productId: last.productId, dose: last.dose, frequency: 1, duration: o.every });
         notes.push(`The last step is ${fmt(o.end)} mg, the last dose asked for: a smaller cut than ${fmt(o.step)} mg.`);
-      } else notes.push(`${fmt(o.end)} mg, the last dose asked for, can't be given with these products, so the taper ends at ${fmt(prev)} mg.`);
+      } else cautions.push(`${fmt(o.end)} mg, the last dose asked for, can't be given with these products, so the taper ends at ${fmt(prev)} mg.`);
     }
-    return { steps, notes, needOther: [], error: steps.length ? null : "No step could be made with these products." };
+    return { steps, notes, cautions, needOther: [], error: steps.length ? null : "No step could be made with these products." };
   }
 
   // ---- Percentage of the current dose (hyperbolic) ----
@@ -365,7 +413,7 @@
   // the mg given can differ a little from the table; the step's dose is the mg actually given.
   function ssri(o) {
     const t = TABLE_46_1[o.drug];
-    return finish(ssriSteps(o, t), o, t && o.start < t.min - EPS);
+    return finish(ssriSteps(o, t), o);
   }
   function ssriSteps(o, t) {
     if (!t) return { steps: [], notes: [], needOther: [], error: "Choose a medicine." };
@@ -391,7 +439,14 @@
       }
       notes.push(`Linear reductions of ${fmt(o.linearStep)} mg every ${o.linearEvery} days down to the minimum dose: at this stage the main risk is relapse, not withdrawal (chapter 46). Longer gaps may suit people with past withdrawal problems or long treatment.`);
     } else if (o.start < t.min - EPS) {
-      notes.push(`The current dose is below the minimum dose in Table 46-1 (${t.min} mg); the taper starts from the first tapering dose below it.`);
+      // v2.2: start at the current dose, never at the next table dose down.
+      const lowest = t.tail[t.tail.length - 1];
+      if (o.start <= lowest + EPS) return { steps: [], notes: [], needOther: [], error: `${fmt(o.start)} mg is at or below the lowest tapering dose in Table 46-1 for ${t.name} (${fmt(lowest)} mg), where the next step is to stop. There is nothing left to taper with this table: enter the steps by hand if another plan is needed.` };
+      const pick = exact(o.start, products, lim);
+      if (!pick) return { steps: [], notes: [], needOther: [], error: cantStart(o.start) };
+      steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration: o.tailEvery });
+      prev = pick.dose;
+      notes.push(`The current dose is below the minimum dose in Table 46-1 (${t.min} mg): the taper stays at ${fmt(o.start)} mg for ${o.tailEvery} days, then follows the table's tapering doses below it.`);
     }
 
     // 2. The minimum dose, then the table's tail.
@@ -439,7 +494,8 @@
     // Chapter 46: at least 2 weeks at each tapering dose (v2.1: a shorter interval needs accepting).
     const cautions = [];
     if (o.tailEvery < 14) cautions.push(`${o.tailEvery} ${o.tailEvery === 1 ? "day" : "days"} at each tapering dose is shorter than chapter 46 advises (at least 2 weeks a step, about 4 on average).`);
-    if (o.start > t.min + EPS && o.linearEvery < 14) cautions.push(`${o.linearEvery} ${o.linearEvery === 1 ? "day" : "days"} between linear reductions is shorter than the 2 to 4 weeks that suits most people (chapter 46).`);
+    // v2.2: also when the taper starts at the minimum dose (20 mg citalopram for 1 day, then 10 mg).
+    if (o.start >= t.min - EPS && o.linearEvery < 14) cautions.push(`${o.linearEvery} ${o.linearEvery === 1 ? "day" : "days"} at each dose ${o.start > t.min + EPS ? "down to and at" : "at"} the minimum dose (${fmt(t.min)} mg) is shorter than the 2 to 4 weeks that suits most people (chapter 46).`);
     return { steps, notes, cautions, needOther: fixed, error: null };
   }
 
@@ -470,6 +526,13 @@
   function steroidSteps(o) {
     const err = checkCommon(o, [["start", "current daily dose"], ["stepAbove40", "reduction above 40 mg"], ["every10to20", "days at each dose from 20 to 10 mg"], ["every5to10", "days at each dose from 10 to 5 mg"]]);
     if (err) return { steps: [], notes: [], needOther: [], error: err };
+    // v2.2: the settings are checked here too, not only by the form.
+    const weeks = x => Number.isInteger(x) && x >= 7 && x <= 28;
+    if (!weeks(o.every10to20) || !weeks(o.every5to10)) return { steps: [], notes: [], needOther: [], error: "Days at each dose from 20 to 5 mg must be whole days from 7 to 28 (ESE/Endocrine Society 2024, Table 4: every 1 to 4 weeks)." };
+    if (!(o.stepAbove40 >= 5 - EPS && o.stepAbove40 <= 10 + EPS)) return { steps: [], notes: [], needOther: [], error: "The reduction above 40 mg must be 5 to 10 mg a week (Table 4)." };
+    const HOLD = 5;
+    const hold = o.below5 === "hold";
+    if (hold && o.start < HOLD - EPS) return { steps: [], notes: [], needOther: [], error: `${fmt(o.start)} mg is below ${HOLD} mg, the dose to hold at. Choose "Carry on" at 5 mg to keep reducing from here, or enter the steps by hand.` };
     const bandOf = d => STEROID_BANDS.find(b => d > b.above + EPS) || STEROID_BANDS[STEROID_BANDS.length - 1];
     const stepOf = b => (b.step === null ? o.stepAbove40 : b.step);
     const everyOf = b => (b.above === 10 ? o.every10to20 : b.above === 5 ? o.every5to10 : b.every);
@@ -485,25 +548,27 @@
         notes.push(`No dose below ${fmt(prev)} mg can be given with these products, so the taper stops there. Add a 1 mg tablet or a liquid to go further.`);
         break;
       }
+      if (hold && pick.dose < HOLD - EPS) return { steps: [], notes: [], needOther: [], error: `${HOLD} mg, the dose to hold at, can't be given with these products (the nearest dose below ${fmt(prev)} mg is ${fmt(pick.dose)} mg). Add a 5 mg or 1 mg tablet.` };
       if (Math.abs(pick.dose - target) > EPS) notes.push(`${fmt(target)} mg can't be given with these products; ${fmt(pick.dose)} mg is used instead.`);
       const band = bandOf(pick.dose);
       steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration: everyOf(band) });
       prev = pick.dose;
-      if (pick.dose <= 5 + EPS && o.below5 === "hold") {
+      if (hold && pick.dose <= HOLD + EPS) {
         steps[steps.length - 1].duration = 28;
-        notes.push(`Holds at ${fmt(pick.dose)} mg, within the physiological range (4-6 mg prednisone). From here the guideline suggests either a further gradual taper with clinical monitoring for adrenal insufficiency, or a morning cortisol (R 2.6, R 2.7). Add steps when you decide.`);
+        notes.push(`Holds at ${HOLD} mg, within the physiological range (4-6 mg prednisone), then review before any further reduction: the sig, note and handout say to keep taking ${HOLD} mg until reviewed. From here the guideline suggests either a further gradual taper with clinical monitoring for adrenal insufficiency, or a morning cortisol (R 2.6, R 2.7).`);
         break;
       }
-      const next = band.step === null ? Math.max(40, r6(pick.dose - stepOf(band))) : r6(pick.dose - stepOf(band));
+      let next = band.step === null ? Math.max(40, r6(pick.dose - stepOf(band))) : r6(pick.dose - stepOf(band));
+      if (hold) next = Math.max(HOLD, next); // never step past the hold dose (v2.2: 7.5, 6.5, 5.5, then 5 mg)
       if (next < 1 - EPS) break; // after 1 mg, stop
       target = next;
     }
     if (steps.length >= MAX_STEPS) notes.push(`Stopped at ${MAX_STEPS} steps.`);
     notes.push("Taper from the ESE/Endocrine Society 2024 guideline (Table 4): weekly cuts above 20 mg, then 2.5 mg and 1 mg cuts every 1 to 4 weeks, and 1 mg every 4 weeks from 5 mg. Taper only once the underlying condition is controlled (R 2.2); after less than 3 to 4 weeks of treatment the guideline suggests no taper is needed (R 2.1).");
-    return { steps, notes, needOther: [], error: steps.length ? null : "No step could be made with these products." };
+    return { steps, notes, needOther: [], finalAction: hold ? "review" : "stop", error: steps.length ? null : "No step could be made with these products." };
   }
 
-  const api = { TABLE_46_1, STEROID_BANDS, linear, percentage, ssri, steroid, nearestBelow, exact, splitDose };
+  const api = { TABLE_46_1, STEROID_BANDS, linear, percentage, ssri, steroid, nearestBelow, exact, splitDose, weeklyCaution, checkSteps };
   root.TaperGenerators = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

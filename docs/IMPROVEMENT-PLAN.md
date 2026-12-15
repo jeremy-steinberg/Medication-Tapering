@@ -168,6 +168,7 @@ Each phase ends with: tests passing, `COMPLETION.md` updated (iteration log row,
 | **Extension: more medicines** (done in the repo 15 Dec 2026, v1.9) | Jeremy's request after phase 7 | Amitriptyline, nortriptyline, gabapentin and pregabalin presets with builder settings; doses split across the day; weekly reduction limit flag; guidance from bpac 2024 and NHS SPS. | Tests pass; zip handed over. |
 | **Extension: combined strengths** (done in the repo 15 Dec 2026, v2.0) | Jeremy said yes to combining strengths | A dose may use several tablet or capsule strengths with the fewest pieces; steps and all generators; sig, quantities, handout and note name every strength. | Tests pass; zip handed over. |
 | **Safety release** (done in the repo 16 Dec 2026, v2.1) | External audit of v1.5 | One medicine per taper; exact starting dose; largest cut with compounded fallback and accepted cautions; exact endpoints; step limit; stale results; handout names the medicine on every page; 0.125 mg. | Tests pass; zip handed over. |
+| **Second safety release** (done in the repo 16 Dec 2026, v2.2) | External audit of v2.1 | Medicine required on every product and matched as a whole word; sick-day advice for steroids only; final action (stop, keep until reviewed, review before reducing) in sig, note and handout; hold never crosses 5 mg; steroid intervals 7 to 28 days; rolling 7-day limit; SSRI exact start; compounded description checked. | Tests pass; zip handed over. |
 
 Phases 1–2 could ship on their own as a safe update before the bigger work.
 

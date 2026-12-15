@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v2.2 (15 Dec 2026): safety release from the external audit of v2.1: exact medicine names, sick-day advice for steroids only, final action, hold at 5 mg, steroid intervals, rolling weekly limit, SSRI exact start, compounded description -->
 <!-- v2.1 (15 Dec 2026): safety release after an external audit of v1.5. One medicine per taper: presets carry the medicine, the steps of a plan may not mix medicines (prednisone and prednisolone count as one), combined strengths stay within one medicine, and "Build a taper" uses only the chosen medicine's products. Every generator starts on exactly the current dose or refuses; a fixed-amount taper ends on the last dose asked for; 60 steps or more is refused. The proportional taper (renamed from "percentage") uses a compounded product wherever the products would cut more than 1.5 times the percentage, and any larger cut, weekly limit or chapter 46 interval under 2 weeks must be accepted before the steps are used; accepted cautions stay in the warnings and the clinical note. Results clear as soon as an input changes; printing and copying work the results out again. The handout needs a medicine name that matches the products (filled in from them), names it on every page, says to contact the prescriber about withdrawal symptoms before reducing further, and needs a compounded product described first; tick list up to a year. 0.125 mg shown in full; a warning for tapers over 2 years. -->
 <!-- v2.0 (15 Dec 2026): combined strengths. A dose can now be made from several tablet or capsule strengths together, with the fewest pieces (prednisone 9 mg as 5 mg + 4 × 1 mg; gabapentin 500 mg as 400 mg + 100 mg). The engine finds the combination (combineDose) and names every strength in the sig, handout, schedule and note, with quantities per strength. Steps can choose "Combined strengths"; "Build a taper" combines by default (a tick box turns it off) for every method. -->
 <!-- v1.9 (15 Dec 2026): more medicines. Presets for amitriptyline and nortriptyline (25% of the current dose every 2 weeks at night, NHS SPS step sizes) and gabapentin and pregabalin (10% every 2 weeks, bpac 2024). "Build a taper" can now split the daily total across the day (once at night, twice or three times a day), as evenly as the capsules allow, dropping the midday then the morning dose only at the end, and can flag steps that cut more than a set amount a week (300 mg gabapentin, 50 mg pregabalin). New guidance section for gabapentin and pregabalin, TCA guidance, and sources. -->
@@ -15,8 +16,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Medication Tapering Calculator (v2.1)</title>
-  <link rel="stylesheet" href="styles.css?v=2.1">
+  <title>Medication Tapering Calculator (v2.2)</title>
+  <link rel="stylesheet" href="styles.css?v=2.2">
 </head>
 <body>
 <div id="taperingCalculator">
@@ -71,7 +72,7 @@
         <div class="input-group tc-gen-steroid"><label for="genEvery10to20">From 20 to 10 mg (2.5 mg steps), days at each dose:</label><input type="number" id="genEvery10to20" inputmode="numeric" min="7" max="28" step="1" value="14"></div>
         <div class="input-group tc-gen-steroid"><label for="genEvery5to10">From 10 to 5 mg (1 mg steps), days at each dose:</label><input type="number" id="genEvery5to10" inputmode="numeric" min="7" max="28" step="1" value="14"></div>
         <div class="input-group tc-gen-steroid"><label for="genBelow5">At 5 mg:</label>
-          <select id="genBelow5" class="tc-select"><option value="continue">Carry on: 1 mg less every 4 weeks, then stop</option><option value="hold">Hold at 5 mg (assess, or check a morning cortisol)</option></select></div>
+          <select id="genBelow5" class="tc-select"><option value="hold" selected>Hold at 5 mg and review (assess, or check a morning cortisol)</option><option value="continue">Carry on: 1 mg less every 4 weeks, then stop</option></select></div>
         <div class="input-group tc-gen-linear"><label for="genStep">Reduce by (mg) each time:</label><input type="number" id="genStep" inputmode="decimal" min="0" step="any"></div>
         <div class="input-group tc-gen-linear"><label for="genEnd">Last dose before stopping (mg):</label><input type="number" id="genEnd" inputmode="decimal" min="0" step="any"></div>
         <div class="input-group tc-gen-percentage"><label for="genPercent">Reduce by (% of the current dose):</label><input type="number" id="genPercent" inputmode="decimal" min="0" max="99" step="any" value="10"></div>
@@ -117,6 +118,12 @@
     </div>
 
     <button type="button" id="addTaperStepButton">Add Taper Step</button>
+    <div class="input-group"><label for="finalAction">After the last step:</label>
+      <select id="finalAction" class="tc-select">
+        <option value="stop" selected>Stop</option>
+        <option value="continue">Keep the last dose until reviewed</option>
+        <option value="review">Keep the last dose, review before reducing</option>
+      </select></div>
     <div id="formMessages" class="tc-messages" role="alert" aria-live="assertive" hidden></div>
     <div id="formWarnings" class="tc-warnings" aria-live="polite" hidden></div>
     <button type="button" id="calculateButton">Calculate</button>
@@ -132,7 +139,7 @@
 
   <div class="scheduleStartBox">
     <h2>Handout and clinical note:</h2>
-    <p><label for="medicationName">Medicine name (optional):</label>
+    <p><label for="medicationName">Medicine name (filled in from the products; add a brand or form if you like):</label>
       <input type="text" id="medicationName" name="medication-name" placeholder="e.g. Prednisone"></p>
     <p><label for="startDatePicker">Start date:</label>
       <input type="date" id="startDatePicker" name="start-date" required></p>
@@ -188,7 +195,7 @@
       <p class="tc-hint">From bpac<sup>nz</sup> "Deprescribing gabapentinoids" (September 2024) and the NZ data sheets.</p>
       <ul>
         <li><strong>Rate.</strong> Reduce by 5 to 10% of the current total daily dose every 2 to 6 weeks, working each step out again from the current dose so the steps get smaller. Some people tolerate up to 25% a step; some need slower. A step should usually be no more than 300 mg of gabapentin, or 50 to 100 mg of pregabalin, in a week (bpac). The data sheets say to withdraw over at least a week; that is a minimum, not a target, after long use.</li>
-        <li><strong>Doses through the day.</strong> Gabapentin is taken three times a day, no more than 12 hours apart; pregabalin twice a day (data sheets). "Build a taper" splits the daily total across the day as evenly as the capsules allow, gives any extra to the night dose, and drops the midday and then the morning dose only when the total is too small to split. Each dose uses one capsule strength; edit the steps to mix strengths if that suits better.</li>
+        <li><strong>Doses through the day.</strong> Gabapentin is taken three times a day, no more than 12 hours apart; pregabalin twice a day (data sheets). "Build a taper" splits the daily total across the day as evenly as the capsules allow, gives any extra to the night dose, and drops the midday and then the morning dose only when the total is too small to split. With "Combine strengths" ticked (the default), a dose can mix capsule strengths for the fewest capsules.</li>
         <li><strong>Withdrawal symptoms</strong> (anxiety, insomnia, nausea, pain, sweating) can come within 48 hours of stopping or a cut. Adjust the steps to what the person tolerates and hold the dose when needed; avoid going back up where possible, though a return to the previous dose for a while may be needed (bpac). There is no evidence for adding other medicines such as benzodiazepines to help (bpac).</li>
         <li><strong>Support.</strong> Review regularly (in person, phone or portal), suggest a symptom diary, and consider more frequent dispensing (weekly or set days). For marked withdrawal, misuse or difficulty stopping, involve a pain or addiction medicine service (bpac).</li>
       </ul>
@@ -214,15 +221,18 @@
 
   <div id="calc_source">
     <p>Calculator written by Dr Jeremy Steinberg, GP, Auckland, <a href="https://www.jackofallorgans.com/contact" target="_top">contact</a> for suggestions.</p>
-    <p>Medication Tapering Calculator v2.1, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
+    <p>Medication Tapering Calculator v2.2, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
   </div>
 </div>
+
+<datalist id="medicineList"></datalist>
 
 <template id="tplProduct">
   <div class="tc-product">
     <div class="tc-product-head"><span class="tc-product-name"></span>
       <button type="button" class="tc-remove-product tc-link">Remove</button></div>
     <div class="tc-product-fields">
+      <div class="input-group"><label>Medicine:</label><input type="text" class="tc-medicine" list="medicineList" autocomplete="off" placeholder="e.g. citalopram"></div>
       <div class="input-group"><label>Type:</label>
         <select class="tc-type tc-select">
           <option value="tablet">Tablet</option>
@@ -282,10 +292,10 @@
   </div>
 </template>
 
-<script src="taper-engine.js?v=2.1"></script>
-<script src="products.js?v=2.1"></script>
-<script src="generators.js?v=2.1"></script>
-<script src="app.js?v=2.1"></script>
-<script src="frame-height.js?v=2.1"></script>
+<script src="taper-engine.js?v=2.2"></script>
+<script src="products.js?v=2.2"></script>
+<script src="generators.js?v=2.2"></script>
+<script src="app.js?v=2.2"></script>
+<script src="frame-height.js?v=2.2"></script>
 </body>
 </html>

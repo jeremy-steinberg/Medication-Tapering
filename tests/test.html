@@ -369,30 +369,30 @@
     expectEq(doses(off), [150, 112.5, 75, 37.5], "without a compounded product it stops at 37.5 mg");
   });
 
-  const steroidOpts = (start, extra) => ({ products: pred, start, stepAbove40: 10, every10to20: 14, every5to10: 14, below5: "continue", ...extra });
+  const sOpts = (start, extra) => ({ products: pred, start, stepAbove40: 10, every10to20: 14, every5to10: 14, below5: "continue", ...extra });
   test("Steroid (ESE/ES 2024 Table 4): prednisone 60 mg to stop with 1, 2.5, 5 and 20 mg tablets", () => {
-    const r = G.steroid(steroidOpts(60));
+    const r = G.steroid(sOpts(60));
     expectEq(doses(r), [60, 50, 40, 35, 30, 25, 20, 17.5, 15, 12.5, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], "doses");
     expectEq(r.steps.map(s => s.duration), [7, 7, 7, 7, 7, 7, 14, 14, 14, 14, 14, 14, 14, 14, 14, 28, 28, 28, 28, 28], "weekly above 20 mg, chosen gaps to 5 mg, 4 weeks from 5 mg");
     expectEq(E.validate(asPlan(pred, r)), [], "every step can be given with whole tablets");
     ok(r.notes.some(n => /Table 4/.test(n) && /R 2\.1/.test(n)), "cites the guideline");
   });
   test("Steroid: 5 mg steps above 40 mg; band edges; hold at 5 mg", () => {
-    expectEq(doses(G.steroid(steroidOpts(50, { stepAbove40: 5 }))).slice(0, 4), [50, 45, 40, 35], "5 mg a week above 40");
-    expectEq(doses(G.steroid(steroidOpts(45))).slice(0, 3), [45, 40, 35], "never below 40 mg in the first band");
-    const h = G.steroid(steroidOpts(30, { below5: "hold", every10to20: 21, every5to10: 28 }));
+    expectEq(doses(G.steroid(sOpts(50, { stepAbove40: 5 }))).slice(0, 4), [50, 45, 40, 35], "5 mg a week above 40");
+    expectEq(doses(G.steroid(sOpts(45))).slice(0, 3), [45, 40, 35], "never below 40 mg in the first band");
+    const h = G.steroid(sOpts(30, { below5: "hold", every10to20: 21, every5to10: 28 }));
     expectEq(doses(h), [30, 25, 20, 17.5, 15, 12.5, 10, 9, 8, 7, 6, 5], "stops at 5 mg");
     expectEq(h.steps.map(s => s.duration), [7, 7, 21, 21, 21, 21, 28, 28, 28, 28, 28, 28]);
     ok(h.notes.some(n => /morning cortisol/.test(n) && /R 2\.6/.test(n)), "says what comes next");
-    expectEq(doses(G.steroid(steroidOpts(4))), [4, 3, 2, 1], "starting below 5 mg: 1 mg every 4 weeks");
+    expectEq(doses(G.steroid(sOpts(4))), [4, 3, 2, 1], "starting below 5 mg: 1 mg every 4 weeks");
   });
   test("Steroid: only 5 mg tablets: rounded steps, stops at 5 mg with a note", () => {
     const products = [tab(5, 1, "f")];
-    const r = G.steroid({ ...steroidOpts(30), products });
+    const r = G.steroid({ ...sOpts(30), products });
     expectEq(doses(r), [30, 25, 20, 15, 10, 5]);
     ok(falling(r) && E.validate(asPlan(products, r)).length === 0, "falling and deliverable");
     ok(r.notes.some(n => /No dose below 5 mg/.test(n)), "dead end explained");
-    ok(/days at each dose from 20 to 10 mg/.test(G.steroid({ ...steroidOpts(30), every10to20: NaN }).error), "missing setting named");
+    ok(/days at each dose from 20 to 10 mg/.test(G.steroid({ ...sOpts(30), every10to20: NaN }).error), "missing setting named");
   });
 
   test("Generators never start above the dose, never repeat or rise, and refuse a start that needs more than 10 tablets (v1.8 audit)", () => {
@@ -468,9 +468,9 @@
     expectEq(E.validate(asPlan(products, r)), [], "valid once an 'other' product is added");
     ok(falling(r), "never rises");
   });
-  test("SSRI: a dose below the minimum starts from the next tapering dose", () => {
+  test("SSRI: a dose below the minimum starts at that dose, then the next tapering dose (v2.2)", () => {
     const r = G.ssri({ products: [liq(2, 0.1, "l")], drug: "citalopram", start: 8, linearStep: 10, linearEvery: 28, tailEvery: 28 });
-    expectEq(doses(r)[0], 5);
+    expectEq(doses(r).slice(0, 2), [8, 5]);
     ok(r.notes.some(n => /below the minimum dose/.test(n)), "says so");
   });
 
@@ -530,7 +530,7 @@
     expectEq(pairsText(r.steps[0]), "m150 n150", "times sorted morning first; evenly split");
     expectEq(pairsText(r.steps[r.steps.length - 1]), "n25");
     const fast = G.percentage({ products: GABA, start: 3600, percent: 25, every: 7, stopBelow: 100, times: TDS, maxPerWeek: 300 });
-    ok(fast.cautions.some(n => /^Steps 2, 3, 4, 5 cut more than 300 mg a week/.test(n)), "flagged: " + fast.cautions.join(" | "));
+    ok(fast.cautions.some(n => /^The dose falls by up to 900 mg in 7 days \(3600 to 2700 mg a day; steps 2 to 5\)/.test(n)), "flagged: " + fast.cautions.join(" | "));
     const once = G.percentage({ products: GABA, start: 900, percent: 10, every: 14, stopBelow: 100 });
     ok(once.steps.every(s => !s.pairs), "no times, no pairs: once-a-day steps as before");
   });
@@ -621,12 +621,12 @@
     ok(E.validate(perDay(products, [st("combine:citalopram", 25, 1, 7)])).length > 0, "citalopram alone can't make 25 mg");
     const switchToLiquid = preset("prednisone", "pr").concat(preset("prednisolone-liquid", "pl"));
     expectEq(E.validate(perDay(switchToLiquid, [st("pr1", 5, 1, 28), st("pl0", 2.5, 1, 28)])), [], "prednisone then prednisolone liquid is one medicine");
-    expectEq(E.validate(perDay(products.concat([tab(5, 2, "x")]), [st("ci0", 20, 1, 7), st("x", 5, 1, 7)])), [], "a product with no medicine set isn't checked");
+    ok(/Product 6 has no medicine set, and the taper is Citalopram/.test(E.validate(perDay(products.concat([tab(5, 2, "x")]), [st("ci0", 20, 1, 7), st("x", 5, 1, 7)])).map(p => p.message).join(" ")), "v2.2: a product with no medicine set beside citalopram is refused");
   });
   test("Audit 2: the first step is the current dose exactly, or the generator refuses", () => {
     ok(/62\.5 mg, the current dose, can't be given exactly/.test(G.ssri({ products: preset("sertraline", "s"), drug: "sertraline", start: 62.5, linearStep: 25, linearEvery: 28, tailEvery: 28, combine: true }).error), "sertraline 62.5 mg");
     ok(/50 mg, the current dose, can't be given exactly/.test(G.percentage({ products: preset("venlafaxine", "v"), start: 50, percent: 10, every: 28, stopBelow: 5, allowOther: true, combine: true }).error), "venlafaxine 50 mg");
-    expectEq(doses(G.ssri({ products: preset("citalopram", "c"), drug: "citalopram", start: 15, linearStep: 10, linearEvery: 28, tailEvery: 28 }))[0], 10, "below the table minimum an SSRI taper starts at the next table dose down");
+    ok(/15 mg can't be given/.test(G.ssri({ products: preset("citalopram", "c"), drug: "citalopram", start: 15, linearStep: 10, linearEvery: 28, tailEvery: 28 }).error), "v2.2: below the table minimum too, a dose the products can't give is refused");
   });
   test("Audit: a fixed-amount taper ends on the last dose asked for", () => {
     const r = G.linear({ products: preset("prednisone", "p"), start: 40, step: 10, every: 7, end: 5, combine: true });
@@ -654,6 +654,87 @@
     const note = E.clinicalNote(plan, new Date(2027, 0, 1), { extraNotes: ["Accepted when the taper was built: X"] });
     ok(/^Prednisone taper:/.test(note), "medicine named from the products");
     ok(/- Accepted when the taper was built: X/.test(note), "accepted caution in the note");
+  });
+
+  // ---- External audit of v2.1 (v2.2 safety release) ----
+  const holdOpts = (start, extra) => Object.assign({ products: preset("prednisone", "p"), start, stepAbove40: 10, every10to20: 14, every5to10: 14, below5: "hold", combine: true }, extra || {});
+  test("Audit v2.1 #4: prednisone 7.5 mg, hold at 5 mg, finishes at exactly 5 mg; every start from 5 to 60 mg does", () => {
+    const r = G.steroid(holdOpts(7.5));
+    expectEq(doses(r), [7.5, 6.5, 5.5, 5]);
+    expectEq(r.finalAction, "review");
+    let bad = [];
+    for (let x = 5; x <= 60 + 1e-9; x += 0.5) {
+      const t = G.steroid(holdOpts(x));
+      const d = doses(t);
+      if (t.error || Math.abs(d[d.length - 1] - 5) > 1e-6 || d.some(v => v < 5 - 1e-6)) bad.push(x);
+    }
+    expectEq(bad, [], "starts that don't end at 5 mg");
+  });
+  test("Audit v2.1 #4: prednisone 2 mg with hold at 5 mg is refused, never called physiological", () => {
+    const r = G.steroid(holdOpts(2));
+    ok(/2 mg is below 5 mg, the dose to hold at/.test(r.error), r.error);
+    expectEq(r.steps, []);
+    ok(!(r.notes || []).some(n => /Holds at 2 mg/.test(n)), "no contradictory note");
+    expectEq(doses(G.steroid(holdOpts(2, { below5: "continue" }))), [2, 1], "carry on from 2 mg is fine");
+  });
+  test("Audit v2.1 #5: a steroid interval of one day (or over 28) is refused by the generator", () => {
+    ok(/whole days from 7 to 28/.test(G.steroid(holdOpts(7, { every5to10: 1 })).error), "1 day");
+    ok(/whole days from 7 to 28/.test(G.steroid(holdOpts(15, { every10to20: 35 })).error), "35 days");
+    ok(/5 to 10 mg a week/.test(G.steroid(holdOpts(60, { stepAbove40: 20 })).error), "20 mg a week above 40");
+    expectEq(G.steroid(holdOpts(7, { every5to10: 7 })).error, null, "7 days is fine");
+  });
+  test("Audit v2.1 #3: the final action is in the sig and the clinical note", () => {
+    const steps = [st("p0", 10, 1, 14), st("p0", 5, 1, 28)];
+    const plan = perDay(preset("prednisone", "p"), steps);
+    ok(!/then (stop|continue)/.test(E.calculate(plan).sig), "nothing added when not set");
+    ok(/, then stop$/.test(E.calculate({ ...plan, finalAction: "stop" }).sig), "stop");
+    const keep = { ...plan, finalAction: "continue" };
+    ok(/then continue the last dose \(5 mg a day\) until reviewed$/.test(E.calculate(keep).sig), E.calculate(keep).sig);
+    const review = { ...plan, finalAction: "review" };
+    ok(/review before any further reduction$/.test(E.calculate(review).sig), "review");
+    const note = E.clinicalNote(review, new Date(2027, 0, 1));
+    ok(/After 11-02-2027: Continue 5 mg a day and review before any further reduction/.test(note), note);
+    ok(/Choose what happens after the last step/.test(E.validate({ ...plan, finalAction: "maybe" }).map(p => p.message).join(" ")), "an unknown action is refused");
+  });
+  test("Audit v2.1 #6: gabapentin 100 mg less every day with a 300 mg weekly limit is flagged (rolling 7 days)", () => {
+    const daily = G.linear({ products: preset("gabapentin", "g"), start: 900, step: 100, every: 1, end: 100, maxPerWeek: 300, combine: true });
+    ok(daily.cautions.some(c => /falls by up to 700 mg in 7 days/.test(c)), daily.cautions.join(" | "));
+    const every2 = G.linear({ products: preset("gabapentin", "g"), start: 900, step: 100, every: 2, end: 100, maxPerWeek: 300, combine: true });
+    ok(every2.cautions.some(c => /up to 400 mg in 7 days/.test(c)), "100 mg every 2 days is 400 mg in some weeks");
+    expectEq(G.linear({ products: preset("gabapentin", "g"), start: 900, step: 300, every: 7, end: 300, maxPerWeek: 300, combine: true }).cautions, [], "300 mg every 7 days, then stop from 300 mg, is within the limit");
+    ok(/stopping after the last step/.test(G.weeklyCaution([{ dose: 400, duration: 7 }], 300, true)), "the drop to nothing counts");
+    expectEq(G.weeklyCaution([{ dose: 400, duration: 7 }], 300, false), null, "not when the last dose continues");
+  });
+  test("Audit v2.1 #7: an SSRI start below the table minimum keeps the starting dose; at the minimum a short interval is a caution; no empty plans", () => {
+    const cit = preset("citalopram", "c").concat([{ id: "l", type: "liquid", concentration: 2, measure: 0.1, medicine: "Citalopram" }]);
+    const below = G.ssri({ products: cit, drug: "citalopram", start: 15, linearStep: 10, linearEvery: 28, tailEvery: 28 });
+    expectEq(doses(below).slice(0, 2), [15, 10], "15 mg first, not 10 mg");
+    const atMin = G.ssri({ products: cit, drug: "citalopram", start: 20, linearStep: 10, linearEvery: 1, tailEvery: 28 });
+    ok(atMin.cautions.some(c => /1 day at each dose at the minimum dose \(20 mg\)/.test(c)), atMin.cautions.join(" | "));
+    const tiny = G.ssri({ products: cit, drug: "citalopram", start: 0.2, linearStep: 10, linearEvery: 28, tailEvery: 28 });
+    ok(/at or below the lowest tapering dose/.test(tiny.error), "0.2 mg refused: " + tiny.error);
+    for (const [m, o] of [["linear", { start: 0.04, step: 1, every: 7, end: 0.01 }], ["percentage", { start: 0.04, percent: 10, every: 7, stopBelow: 0.01 }]]) {
+      const r = G[m]({ products: cit, ...o });
+      ok(r.error && !r.steps.length, `${m}: an empty plan is an error`);
+    }
+  });
+  test("Audit v2.1: combined strengths never include a product with no medicine set", () => {
+    const products = preset("prednisone", "p").concat([tab(2, 1, "x")]);
+    const c = E.combinedProduct(products, "prednisone");
+    ok(!c.parts.some(p => p.id === "x"), "unnamed 2 mg tablet left out");
+    ok(/enter the medicine/.test(E.validate(perDay(products, [st("p0", 5, 1, 7)]), { requireMedicine: true }).map(p => p.message).join(" ")), "the page requires every product's medicine");
+  });
+  test("Audit v2.1: generator notes show doses as the engine does (0.125, not 0.13)", () => {
+    const r = G.linear({ products: [{ id: "q", type: "tablet", strength: 0.5, split: 4 }], start: 1, step: 0.125, every: 7, end: 0.125 });
+    expectEq(r.error, null);
+    expectEq(G.checkSteps([{ dose: 1, duration: 7 }, { dose: 0.875, duration: 7 }], { method: "percentage", percent: 5 }).length, 1, "hand edit: a 12.5% cut against 5% is flagged");
+    ok(/0\.875 mg/.test(G.checkSteps([{ dose: 1, duration: 7 }, { dose: 0.875, duration: 7 }], { method: "percentage", percent: 5 })[0]), "three decimals");
+  });
+  test("Audit v2.1: an Other product split across the day must be accepted; a linear taper ending above the last dose must be accepted", () => {
+    const r = G.percentage({ products: preset("gabapentin", "g"), start: 300, percent: 10, every: 14, stopBelow: 10, allowOther: true, times: ["morning", "midday", "night"], combine: true });
+    ok(r.cautions.some(c => /once a day at night, not split/.test(c)), r.cautions.join(" | "));
+    const lin = G.linear({ products: preset("gabapentin", "g"), start: 900, step: 300, every: 14, end: 50, combine: true });
+    ok(lin.cautions.some(c => /the last dose asked for/.test(c)), "linear: " + lin.cautions.join(" | "));
   });
 
   // ---- Dates ----

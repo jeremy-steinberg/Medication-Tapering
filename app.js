@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v2.1: page logic (products, steps, results, handout, clinical note).
+// Medication Tapering Calculator v2.2: page logic (products, steps, results, handout, clinical note).
 // Calculations are in taper-engine.js. Nothing entered leaves the browser.
 (function () {
   "use strict";
@@ -42,7 +42,7 @@
       concentration: num(el.querySelector(".tc-concentration")),
       measure: parseFloat(el.querySelector(".tc-measure").value),
       label: el.querySelector(".tc-label").value,
-      medicine: el.dataset.medicine || "" // set by a preset (v2.1); one medicine per taper
+      medicine: el.querySelector(".tc-medicine").value // v2.2: a field on every product (required); one medicine per taper
     };
   }
 
@@ -60,7 +60,7 @@
   }
 
   function readPlan() {
-    return { style: style(), products: productEls().map(readProduct), steps: stepEls().map(readStep) };
+    return { style: style(), products: productEls().map(readProduct), steps: stepEls().map(readStep), finalAction: $("#finalAction").value };
   }
 
   // ---- Products ----
@@ -93,6 +93,7 @@
       }
     }
     refreshMedicineChoice(meds);
+    syncMedicine(meds);
     for (const sel of $$(".tc-product-select")) {
       const keep = sel.value;
       sel.textContent = "";
@@ -114,6 +115,34 @@
     }
     return m;
   }
+
+  // v2.2: the handout's medicine name follows the products' medicine until it is typed over, and
+  // steroid sick-day advice goes as soon as no product is prednisone or prednisolone.
+  function syncMedicine(meds) {
+    const box = $("#medicationName");
+    if (meds.size === 1) {
+      const name = [...meds.values()][0];
+      if (!box.value.trim() || box.value === box.dataset.auto) { box.value = name; box.dataset.auto = name; }
+    }
+    if (meds.size && !meds.has("prednisone")) $("#includeSickDay").checked = false;
+  }
+
+  // Whole words only (v2.2): "escitalopram" does not contain the word "citalopram".
+  const words = t => ` ${String(t).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+  const hasWord = (text, word) => words(word).trim() !== "" && words(text).includes(words(word));
+  // Every medicine the calculator knows by name, to catch a heading that names another one.
+  const KNOWN_MEDICINES = () => [...new Set(PRESETS.map(p => p.medicine).filter(Boolean).concat(Object.values(G.TABLE_46_1).map(t => t.name)))];
+  // A problem with the handout's medicine name, or null. The name must name the products'
+  // medicine as a word, and no other medicine the calculator knows.
+  function nameProblem(name, plan, key, medName) {
+    const mine = [...new Set([medName, ...plan.products.filter(p => E.medicineKey(p) === key).map(p => p.medicine.trim())].filter(Boolean))];
+    if (!mine.some(m => hasWord(name, m))) return `The medicine name "${name}" doesn't name the products' medicine (${mine.join(" or ")}). Correct it before printing or copying.`;
+    const others = KNOWN_MEDICINES().filter(k => !mine.some(m => words(m) === words(k)) && hasWord(name, k));
+    if (others.length) return `The medicine name "${name}" names ${others.join(" and ")}, but the products are ${medName}. Correct it before printing or copying.`;
+    return null;
+  }
+  // Steroid sick-day advice only for a prednisone or prednisolone taper (v2.2).
+  const sickDayAllowed = plan => { const meds = E.medicinesUsed(plan); return meds.size === 1 && meds.has("prednisone"); };
 
   // "Medicine" in the builder: shown when the products are of more than one medicine.
   function refreshMedicineChoice(meds) {
@@ -170,9 +199,8 @@
     const before = productEls();
     const blank = before.length === 1 && isBlankProduct(before[0]) ? before[0] : null;
     const added = preset.products.map(v => {
-      const el = addProduct(v);
+      const el = addProduct(Object.assign({}, v, { medicine: preset.medicine }));
       el.dataset.preset = preset.id;
-      if (preset.medicine) el.dataset.medicine = preset.medicine;
       return el;
     });
     if (blank) {
@@ -184,7 +212,6 @@
     if (preset.medicine) {
       const key = E.medicineKey({ medicine: preset.medicine });
       if ([...$("#genMedicine").options].some(o => o.value === key)) $("#genMedicine").value = key;
-      if (!$("#medicationName").value.trim()) $("#medicationName").value = preset.medicine;
     }
     if (G && G.TABLE_46_1[preset.id]) { $("#genMethod").value = "ssri"; showMethod(); $("#genDrug").value = preset.id; showDrug(); }
     else if (preset.builder) setBuilder(preset.builder);
@@ -192,14 +219,14 @@
     openGuidance(preset.id);
   }
 
-  // values: { type, strength, split, concentration, measure, label } (any may be left out).
+  // values: { type, strength, split, concentration, measure, label, medicine } (any may be left out).
   function addProduct(values) {
     const el = clone("#tplProduct");
     el.dataset.id = `p${++productSeq}`;
     const v = values || {};
     const set = (cls, x) => { if (x !== undefined) el.querySelector(cls).value = String(x); };
     set(".tc-type", v.type); set(".tc-strength", v.strength); set(".tc-split", v.split);
-    set(".tc-concentration", v.concentration); set(".tc-measure", v.measure); set(".tc-label", v.label);
+    set(".tc-concentration", v.concentration); set(".tc-measure", v.measure); set(".tc-label", v.label); set(".tc-medicine", v.medicine);
     $("#productList").appendChild(el);
     refreshProducts();
     return el;
@@ -278,6 +305,10 @@
   // Cautions accepted when "Build a taper" filled the steps: shown with the warnings and in the
   // clinical note until the steps are changed by hand (v2.1).
   let appliedNotes = [];
+  // v2.2: the settings the steps were built with; once the steps are edited by hand, the
+  // builder's checks run again on them (G.checkSteps) in place of the accepted cautions.
+  let builtWith = null;
+  let handEdited = false;
 
   const EVIDENCE = {
     ssri: "Aiken, Difficult to Treat Depression (Carlat), chapter 46: linear reductions to the minimum effective dose, where relapse is the main risk, then hyperbolic steps from Table 46-1 (based on serotonin transporter occupancy, after Horowitz and Taylor, Lancet Psychiatry 2019) for withdrawal. One month at the first tapering dose, then at least 2 weeks at each dose; if withdrawal symptoms appear, go back to the last comfortable dose and use smaller steps.",
@@ -335,7 +366,7 @@
     hidePreview();
     const plan = readPlan();
     // Product problems first: the generators need real strengths.
-    const productProblems = E.validate({ style: "perDay", products: plan.products, steps: [] }).filter(p => p.product !== null && p.product !== undefined);
+    const productProblems = E.validate({ style: "perDay", products: plan.products, steps: [] }, { requireMedicine: true }).filter(p => p.product !== null && p.product !== undefined);
     if (productProblems.length) {
       showMessages($("#genMessages"), productProblems.map(p => p.message), productProblems);
       return;
@@ -352,6 +383,7 @@
     if (result.error) { showMessages($("#genMessages"), [result.error], []); return; }
     if (med.left.length) result.notes.push(`Only the ${med.name} products are used; the others are left out (a taper is for one medicine).`);
     result.medicine = med;
+    result.options = Object.assign({}, o, { products: undefined });
 
     const names = {};
     productEls().forEach((el, i) => { names[el.dataset.id] = `Product ${i + 1}: ${E.describeProduct(readProduct(el))}`; });
@@ -404,8 +436,7 @@
     let otherId = null;
     if (built.steps.some(s => s.productId === null)) {
       const existing = productEls().find(e => { const p = readProduct(e); return p.type === "other" && p.label === OTHER_LABEL && E.medicineKey(p) === med.key; });
-      const other = existing || addProduct({ type: "other", label: OTHER_LABEL });
-      if (med.name) other.dataset.medicine = med.name;
+      const other = existing || addProduct({ type: "other", label: OTHER_LABEL, medicine: med.name });
       otherId = other.dataset.id;
       refreshProducts();
     }
@@ -430,7 +461,10 @@
       }
     }
     renumberSteps();
+    $("#finalAction").value = built.finalAction || "stop";
     appliedNotes = (built.cautions || []).map(c => `Accepted when the taper was built: ${c}`);
+    builtWith = built.options;
+    handEdited = false;
     hidePreview();
     calculate();
     $("#taperScheduleDiv").scrollIntoView({ block: "start" });
@@ -513,7 +547,7 @@
   function calculate() {
     clearMessages();
     const plan = readPlan();
-    const problems = E.validate(plan);
+    const problems = E.validate(plan, { requireMedicine: true });
     if (problems.length) {
       clearResults(); // never leave results from earlier inputs beside a problem
       showMessages($("#formMessages"), problems.map(p => p.message), problems);
@@ -528,6 +562,10 @@
       ? `This assumes the rest of a split tablet is kept for a later dose. If it is thrown away: ${r.notKeptText}.`
       : "";
     note.hidden = !r.notKeptText;
+    if (handEdited && builtWith) {
+      const daily = plan.steps.map(st => ({ dose: (plan.style === "times" ? st.pairs.reduce((sum, x) => sum + x.dose, 0) : st.dose * st.frequency), duration: st.duration }));
+      appliedNotes = G.checkSteps(daily, builtWith, plan.finalAction).map(c => `Check (steps edited by hand after the taper was built): ${c}`);
+    }
     const warn = E.warnings(plan).concat(appliedNotes);
     if (warn.length) listInto($("#formWarnings"), warn);
     return plan;
@@ -539,11 +577,13 @@
 
   const SICK_DAY = [
     "If you are unwell with a fever, need antibiotics or have to stay in bed, and your dose is under 10 mg a day: take 10 mg a day (as one dose, or split into two) for 2 to 5 days until you are well, then go back to your schedule. Tell your doctor.",
-    "If you are vomiting or have diarrhoea and can't keep your tablets down, get medical help the same day: you may need an injection.",
-    "If you feel faint, very weak, confused or collapse, call 111.",
+    "If you cannot keep your steroid medicine down because of vomiting, or you have severe or persistent diarrhoea, seek urgent medical attention immediately. You may need a steroid injection.",
+    "If you feel faint, become confused, are severely weak or collapse, call 111.",
     "For some months after finishing, the same can apply: if you are unwell, contact your doctor, who may give you steroid for a few days.",
     "Carry your steroid card, and tell any doctor, dentist or nurse treating you that you take, or recently took, steroids."
   ];
+
+  const RELEASE = /modified|extended|immediate|controlled|sustained|slow|release|\b(mr|xr|er|ir|sr|cr)\b/i;
 
   // Checks the plan and the start date; shows problems beside the buttons. Returns the plan or null.
   // v2.1: results and warnings are worked out again first (never left cleared), the medicine is
@@ -554,7 +594,7 @@
     $("#pdfMessages").textContent = "";
     $("#copyStatus").hidden = true;
     const plan = readPlan();
-    const problems = E.validate(plan);
+    const problems = E.validate(plan, { requireMedicine: true });
     const startDate = E.parseISODate($("#startDatePicker").value);
     const messages = problems.map(p => p.message);
     if (!startDate) messages.push("Select a valid start date.");
@@ -566,12 +606,18 @@
       if (!name) { messages.push("Enter the medicine name: it is printed on every page of the handout."); nameBox.classList.add("tc-invalid"); }
       else if (meds.size === 1) {
         const [key, medName] = [...meds.entries()][0];
-        const names = [key, medName.toLowerCase(), ...plan.products.filter(p => E.medicineKey(p) === key).map(p => (p.medicine || "").toLowerCase())];
-        if (!names.some(n => n && name.toLowerCase().includes(n))) { messages.push(`The medicine name "${name}" doesn't match the products (${medName}). Correct it before printing or copying.`); nameBox.classList.add("tc-invalid"); }
+        const bad = nameProblem(name, plan, key, medName);
+        if (bad) { messages.push(bad); nameBox.classList.add("tc-invalid"); }
       }
+      // v2.2: sick-day advice only for prednisone or prednisolone, checked again at every print.
+      if ($("#includeSickDay").checked && !sickDayAllowed(plan)) messages.push(`Steroid sick-day advice is ticked, but this taper is ${meds.size ? [...meds.values()].join(" and ") : "not for prednisone or prednisolone"}. The advice is only for prednisone or prednisolone: untick it.`);
+      // v2.2: every compounded or other product the steps use is described, with its strength.
       const used = new Set(plan.steps.map(s => s.productId));
       plan.products.forEach((p, i) => {
-        if (p.type === "other" && used.has(p.id) && p.label.trim() === OTHER_LABEL) messages.push(`Product ${i + 1} is the compounded product added by "Build a taper". Replace its name with what the pharmacy will make (form, strength, how often, and for a modified-release medicine such as venlafaxine whether it is modified-release) before printing or copying.`);
+        if (p.type !== "other" || !used.has(p.id)) return;
+        const label = p.label.trim();
+        if (!label || label === OTHER_LABEL || !/\d/.test(label) || label.replace(/[^a-z]/gi, "").length < 4) messages.push(`Product ${i + 1} is a compounded or other product. In its name, describe what the pharmacy will make: the form and strength (for example "citalopram 2 mg/mL oral liquid") before printing or copying.`);
+        else if (E.medicineKey(p) === "venlafaxine" && !RELEASE.test(label)) messages.push(`Product ${i + 1}: say whether the venlafaxine product is modified-release or immediate-release (for example "venlafaxine 10 mg modified-release capsules, compounded") before printing or copying.`);
       });
       const days = plan.steps.reduce((sum, st) => sum + st.duration, 0);
       if ($("#includeTickList").checked && days > 366) messages.push(`The daily tick list is limited to a year and this taper is ${days} days: untick it, or print a shorter plan.`);
@@ -621,9 +667,16 @@
     const ranges = E.buildRanges(plan, startDate);
     const r = E.calculate(plan);
     box.appendChild(el("h1", `${name}: your reducing schedule`));
-    box.appendChild(el("p", `Starts ${ranges[0].from}, finishes ${ranges[ranges.length - 1].to} (${r.totalDuration} ${r.totalDuration === 1 ? "day" : "days"}).`, "tc-h-meta"));
-    box.appendChild(named(table(["Dates", "Each day, take", "Total a day"],
-      ranges.map(x => [`${x.from} to ${x.to}\n(${x.days} ${x.days === 1 ? "day" : "days"})`, x.take, E.formatMg(x.mgPerDay)]), "tc-h-table"), name));
+    // v2.2: what happens after the last step is said in words and as the table's last row.
+    const fin = E.finalWords(plan) || E.finalWords(Object.assign({}, plan, { finalAction: "stop" }));
+    const last = ranges[ranges.length - 1];
+    const after = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + r.totalDuration);
+    const span = `${r.totalDuration} ${r.totalDuration === 1 ? "day" : "days"}`;
+    box.appendChild(el("p", fin.action === "stop" ? `Starts ${ranges[0].from}, finishes ${last.to} (${span}), then stop.`
+      : `Starts ${ranges[0].from}. The last change of dose is on ${last.from}; after ${last.to} keep taking ${E.formatMg(fin.mg)} a day until your prescriber reviews you.`, "tc-h-meta"));
+    const rows = ranges.map(x => [`${x.from} to ${x.to}\n(${x.days} ${x.days === 1 ? "day" : "days"})`, x.take, E.formatMg(x.mgPerDay)]);
+    rows.push([`From ${E.formatDate(after)}`, fin.action === "stop" ? fin.patient : `${last.take}. ${fin.patient}`, fin.action === "stop" ? "None" : E.formatMg(fin.mg)]);
+    box.appendChild(named(table(["Dates", "Each day, take", "Total a day"], rows, "tc-h-table"), name));
 
     const notes = $("#patientNotes").value.trim();
     const advice = el("div", undefined, "tc-h-advice");
@@ -635,7 +688,7 @@
     advice.appendChild(ul);
     box.appendChild(advice);
 
-    if ($("#includeSickDay").checked) {
+    if ($("#includeSickDay").checked && sickDayAllowed(plan)) {
       const sick = el("div", undefined, "tc-h-advice");
       sick.appendChild(el("h2", "Steroids: if you are unwell (sick-day rules)"));
       const list = el("ul");
@@ -718,6 +771,7 @@
     });
 
     for (const [id, t] of Object.entries(G.TABLE_46_1)) $("#genDrug").add(new Option(t.name, id));
+    for (const m of KNOWN_MEDICINES()) $("#medicineList").appendChild(new Option(m.toLowerCase()));
     $("#genMethod").addEventListener("change", showMethod);
     $("#genMethod").addEventListener("change", () => {
       const m = $("#genMethod").value;
@@ -769,12 +823,12 @@
     // Results go as soon as a product, a step or the dosing style changes (v2.1); notes accepted
     // when the taper was built go when the steps are changed by hand.
     const staleResults = e => {
-      if (e.target.closest("#stepList, .tc-remove-step, #addTaperStepButton")) appliedNotes = [];
+      if (e.target.closest("#stepList, .tc-remove-step, #addTaperStepButton, #finalAction")) { handEdited = true; if (!builtWith) appliedNotes = []; }
       clearResults();
       $("#formWarnings").hidden = true;
       $("#formWarnings").textContent = "";
     };
-    for (const id of ["#productList", "#stepList", "#dosingStyle"]) {
+    for (const id of ["#productList", "#stepList", "#dosingStyle", "#finalAction"]) {
       $(id).addEventListener("input", staleResults);
       $(id).addEventListener("change", staleResults);
     }
