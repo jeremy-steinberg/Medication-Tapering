@@ -1,0 +1,205 @@
+/* Medication Tapering Calculator v1.2. Every rule is scoped to #taperingCalculator except the page
+   reset, which only affects this document (the calculator runs in its own iframe on the site).
+   Do not size anything with vh or a percentage of the viewport: inside the iframe the viewport is
+   the frame, so the frame height would never settle (see frame-height.js). */
+
+html, body { margin: 0; padding: 0; background: transparent; }
+body { padding: 4px; } /* room for the container's shadow */
+
+#taperingCalculator, #taperingCalculator * { box-sizing: border-box; }
+
+#taperingCalculator {
+  font-family: Roboto, RobotoDraft, Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #222;
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 30px;
+  background-color: #f4f4f4;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  border-radius: 10px;
+}
+
+#taperingCalculator h1,
+#taperingCalculator h2,
+#taperingCalculator h3 { color: #333; line-height: 1.2; }
+#taperingCalculator h1 { margin: 0 0 12px; font-size: 2em; }
+
+#taperingCalculator #taperScheduleDiv { margin: 10px 0; }
+
+/* Panels */
+#taperingCalculator form,
+#taperingCalculator .resultsBox,
+#taperingCalculator .scheduleStartBox {
+  background-color: #fff;
+  padding: 20px;
+  border-radius: 5px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  margin-bottom: 10px;
+}
+#taperingCalculator .resultsBox { margin-top: 10px; }
+
+/* Fields */
+#taperingCalculator label {
+  font-weight: bold;
+  display: block;
+  margin-bottom: 5px;
+}
+
+#taperingCalculator input[type="number"],
+#taperingCalculator input[type="text"],
+#taperingCalculator input[type="date"],
+#taperingCalculator .tc-select {
+  width: 100%;
+  height: 40px;
+  margin: 0 0 10px;
+  font: inherit;
+  font-size: 16px; /* 16px stops iOS zooming into the field */
+  padding: 0 10px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background-color: #fff;
+  color: inherit;
+}
+
+#taperingCalculator .tc-select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: url('data:image/svg+xml;utf8,<svg fill="%23333" height="24" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M7 10l5 5 5-5z"/></svg>');
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px;
+  padding-right: 30px;
+}
+
+#taperingCalculator input:focus,
+#taperingCalculator select:focus,
+#taperingCalculator button:focus-visible {
+  outline: 2px solid #0a58ca;
+  outline-offset: 1px;
+}
+
+#taperingCalculator .tc-invalid {
+  border-color: #b00020;
+  box-shadow: 0 0 0 1px #b00020;
+  background-color: #fff6f7;
+}
+
+/* Problems found by Calculate or Download */
+#taperingCalculator .tc-messages {
+  border: 1px solid #b00020;
+  border-left-width: 5px;
+  background: #fff6f7;
+  color: #6b0013;
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin: 10px 0;
+}
+#taperingCalculator .tc-messages ul,
+#taperingCalculator .tc-warnings ul { margin: 0; padding-left: 20px; }
+
+/* Worth a second look, but the results still show */
+#taperingCalculator .tc-warnings {
+  border: 1px solid #b26a00;
+  border-left-width: 5px;
+  background: #fff8e6;
+  color: #5c3700;
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin: 10px 0;
+}
+
+#taperingCalculator .tc-hint { font-size: 14px; color: #555; margin: -4px 0 12px; }
+#taperingCalculator .resultsBox .tc-hint { margin: -6px 0 12px; }
+
+/* Buttons */
+#taperingCalculator button {
+  background-color: #007bff;
+  color: #fff;
+  border: none;
+  font: inherit;
+  font-size: 15px;
+  line-height: normal;
+  padding: 10px 15px;
+  text-align: center;
+  display: block;
+  width: auto;
+  margin: 10px 0;
+  cursor: pointer;
+  border-radius: 4px;
+}
+#taperingCalculator button:hover { filter: brightness(95%); }
+#taperingCalculator #addTaperStepButton { background-color: #28a745; }
+#taperingCalculator #calculateButton { background-color: #17a2b8; }
+
+#taperingCalculator .tc-info-toggle { display: inline-flex; align-items: center; gap: 6px; }
+#taperingCalculator .tc-info-toggle.openButton { background-color: #4400ff94; }
+#taperingCalculator .tc-chevron {
+  width: 8px; height: 8px;
+  border-right: 2px solid #fff; border-bottom: 2px solid #fff;
+  transform: rotate(-135deg) translate(-2px, -2px);
+}
+#taperingCalculator .tc-info-toggle.openButton .tc-chevron { transform: rotate(45deg) translate(-2px, -2px); }
+
+#taperingCalculator #infoBar {
+  background-color: #fff;
+  border: 1px solid #ddd;
+  padding: 10px;
+  margin: 10px 0;
+  border-radius: 4px;
+}
+#taperingCalculator [hidden] { display: none !important; }
+
+/* Taper steps */
+#taperingCalculator .taperStep {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+  margin-bottom: 20px;
+  border: 1px solid #ddd;
+  padding: 15px;
+  border-radius: 5px;
+  background-color: #f8f9fa;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+}
+#taperingCalculator .input-group { margin-bottom: 10px; }
+#taperingCalculator .removeButtonContainer { margin-top: 15px; }
+#taperingCalculator .doseTimePair {
+  border-top: 1px dashed #ccc;
+  padding-top: 8px;
+  margin-top: 8px;
+}
+
+#taperingCalculator #totalTablets,
+#taperingCalculator #totalDuration { font-weight: bold; }
+
+@media (min-width: 768px) {
+  #taperingCalculator .taperStep { grid-template-columns: repeat(2, 1fr); }
+  #taperingCalculator .duration-input-group,
+  #taperingCalculator .tc-pairs-container { grid-column: 1 / -1; }
+  #taperingCalculator .taperStep button { width: 100%; }
+}
+
+@media (max-width: 480px) {
+  #taperingCalculator { padding: 16px; }
+  #taperingCalculator h1 { font-size: 1.6em; }
+  #taperingCalculator form,
+  #taperingCalculator .resultsBox,
+  #taperingCalculator .scheduleStartBox { padding: 14px; }
+  #taperingCalculator .taperStep { grid-template-columns: 1fr; padding: 12px; }
+}
+
+/* Credit and version */
+#taperingCalculator #calc_source {
+  font-size: 12px;
+  font-style: italic;
+  color: #666;
+  margin-top: 20px;
+  padding-top: 10px;
+  border-top: 1px solid #ddd;
+}
+#taperingCalculator #calc_source p { margin: 5px 0; }
+#taperingCalculator #calc_source a { color: #06c; text-decoration: none; }
+#taperingCalculator #calc_source a:hover { text-decoration: underline; }

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="UTF-8">
+<title>Tapering calculator: page tests</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 20px; }
+  .pass { color: #176f2c; } .fail { color: #b00020; font-weight: bold; }
+  pre { background: #f6f6f6; padding: 6px; white-space: pre-wrap; }
+  #summary { font-size: 18px; margin-bottom: 12px; }
+  iframe { width: 820px; height: 600px; border: 1px solid #ccc; }
+</style>
+</head>
+<body>
+<h1>Page tests (index.html, driven through the form)</h1>
+<p>Open over http (the skill's preview.ps1 serves this folder on port 8811), not as a file: the page under test loads in a same-origin frame.</p>
+<div id="summary">Running…</div>
+<ol id="results"></ol>
+<iframe id="frame" title="Calculator under test"></iframe>
+<script>
+(async function () {
+  const results = [];
+  const frame = document.getElementById("frame");
+  let W, D;
+
+  function load() {
+    return new Promise(resolve => {
+      frame.onload = () => {
+        W = frame.contentWindow; D = W.document;
+        W.__alerts = []; W.alert = m => W.__alerts.push(m);
+        // Stand-in for jsPDF that records what would be drawn, so tests need no network.
+        W.__pdf = null;
+        W.jspdf = { jsPDF: function () {
+          const rec = { texts: [], pages: 1, saved: null, size: 11 };
+          W.__pdf = rec;
+          return {
+            internal: { pageSize: { getWidth: () => 210, getHeight: () => 297 }, getNumberOfPages: () => rec.pages },
+            setFont() {}, setFontSize(s) { rec.size = s; }, getFontSize: () => rec.size, getTextWidth: t => String(t).length * rec.size * 0.18,
+            setFillColor() {}, rect() {}, text(t, x, y) { rec.texts.push({ t: String(t), page: rec.pages }); },
+            addPage() { rec.pages++; }, save(name) { rec.saved = name; }
+          };
+        } };
+        resolve();
+      };
+      frame.src = "../index.html?test=" + Date.now();
+    });
+  }
+
+  async function test(name, fn) {
+    try { await load(); await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, msg: String(e && e.stack || e) }); }
+  }
+  const eq = (a, b, label) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${label}\n  expected ${JSON.stringify(b)}\n  actual   ${JSON.stringify(a)}`); };
+  const ok = (cond, label) => { if (!cond) throw new Error(label); };
+  const $ = s => D.querySelector(s);
+  const $$ = s => Array.from(D.querySelectorAll(s));
+  const click = s => (typeof s === "string" ? $(s) : s).click();
+  function type(el, value) { el.value = String(value); el.dispatchEvent(new W.Event("input", { bubbles: true })); }
+  function setMode(m) { $("#calculatorType").value = m; $("#calculatorType").dispatchEvent(new W.Event("change", { bubbles: true })); }
+  const visibleSteps = () => $$(".tc-steps:not([hidden]) > .taperStep");
+  function addStd(dose, freq, dur, strength) {
+    click("#addTaperStepButton");
+    const s = visibleSteps().pop();
+    if (strength !== undefined) type(s.querySelector(".tc-strength"), strength);
+    type(s.querySelector(".tc-dose"), dose); type(s.querySelector(".tc-frequency"), freq); type(s.querySelector(".tc-duration"), dur);
+    return s;
+  }
+  function addTD(dur, pairs) {
+    click("#addTaperStepButton");
+    const s = visibleSteps().pop();
+    type(s.querySelector(".tc-duration"), dur);
+    for (const [dose, time] of pairs) {
+      click(s.querySelector(".tc-add-pair"));
+      const p = Array.from(s.querySelectorAll(".doseTimePair")).pop();
+      type(p.querySelector(".tc-dose"), dose); p.querySelector(".tc-time").value = time;
+    }
+    return s;
+  }
+  const out = () => ({ total: $("#totalTablets").textContent, duration: $("#totalDuration").textContent, sig: $("#sigResult").textContent });
+
+  await test("Reference case A through the form", () => {
+    type($("#tabletStrength"), 5);
+    [[40,1,5],[30,1,5],[20,1,5],[10,1,5],[5,1,5]].forEach(s => addStd(...s));
+    click("#calculateButton");
+    eq(out(), { total: "105 × 5 mg tablets", duration: "25", sig: "Take 8 tablets (40 mg) once a day for 5 days, then 6 tablets (30 mg) once a day for 5 days, then 4 tablets (20 mg) once a day for 5 days, then 2 tablets (10 mg) once a day for 5 days, then 1 tablet (5 mg) once a day for 5 days" }, "results");
+    ok($("#quantityNote").hidden, "no split-tablet note for whole tablets");
+    ok($("#formWarnings").hidden, "no warnings");
+    eq(W.__alerts, [], "no pop-ups");
+  });
+
+  await test("Reference case B through the form", () => {
+    setMode("timeDosePairs"); type($("#tabletStrength"), 5);
+    addTD(7, [[10,"morning"],[5,"night"]]); addTD(7, [[5,"morning"],[2.5,"night"]]); addTD(7, [[2.5,"morning"]]);
+    click("#calculateButton");
+    eq(out(), { total: "35 × 5 mg tablets", duration: "21", sig: "Take 2 tablets (10 mg) in the morning and 1 tablet (5 mg) at night for 7 days, then 1 tablet (5 mg) in the morning and ½ tablet (2.5 mg) at night for 7 days, then ½ tablet (2.5 mg) in the morning for 7 days" }, "results");
+    eq($("#quantityNote").textContent, "This assumes the rest of a split tablet is kept for a later dose. If it is thrown away: 42 × 5 mg tablets.", "split-tablet note");
+  });
+
+  await test("Reference case C through the form (shared strength hidden)", () => {
+    setMode("variableStrength");
+    ok($("#tabletStrengthContainer").hidden, "tablet strength hidden");
+    [[20,1,14,20],[10,1,14,10],[5,1,14,5],[2,1,14,1]].forEach(([d,f,du,s]) => addStd(d,f,du,s));
+    click("#calculateButton");
+    eq(out().total, "28 × 1 mg tablets, 14 × 5 mg tablets, 14 × 10 mg tablets, 14 × 20 mg tablets", "total");
+    eq(out().duration, "56", "duration");
+  });
+
+  await test("Reference case F: removing the middle step", () => {
+    type($("#tabletStrength"), 5);
+    addStd(10,2,7); const mid = addStd(7.5,2,7); addStd(5,2,7);
+    click(mid.querySelector(".tc-remove-step"));
+    click("#calculateButton");
+    eq(out(), { total: "42 × 5 mg tablets", duration: "14", sig: "Take 2 tablets (10 mg) twice a day for 7 days, then 1 tablet (5 mg) twice a day for 7 days" }, "results");
+  });
+
+  await test("Problems are listed beside the form and the fields marked, with no pop-up", () => {
+    addStd("", 1, 7);
+    click("#calculateButton");
+    const box = $("#formMessages");
+    ok(!box.hidden, "message box shown");
+    eq($$("#formMessages li").map(li => li.textContent), ["Enter a tablet strength greater than 0.", "Step 1: enter the dose."], "messages");
+    ok($("#tabletStrength").classList.contains("tc-invalid"), "strength marked");
+    ok(visibleSteps()[0].querySelector(".tc-dose").getAttribute("aria-invalid") === "true", "dose marked");
+    eq(W.__alerts, [], "no pop-ups");
+    eq(out().total, "", "no result shown");
+    type($("#tabletStrength"), 5);
+    ok(!$("#tabletStrength").classList.contains("tc-invalid"), "mark cleared when corrected");
+  });
+
+  await test("Reference case D: a dose that can't be given is refused, and earlier results are cleared", () => {
+    type($("#tabletStrength"), 10); addStd(5,1,14);
+    click("#calculateButton");
+    eq(out().total, "7 × 10 mg tablets", "first result");
+    type(visibleSteps()[0].querySelector(".tc-dose"), 3.4);
+    click("#calculateButton");
+    eq(out(), { total: "", duration: "", sig: "" }, "old result cleared");
+    ok(/3\.4 mg is 0\.34 of a 10 mg tablet, which can't be given with halves\. Nearest doses that can be given: 5 mg/.test($("#formMessages").textContent), $("#formMessages").textContent);
+    ok(visibleSteps()[0].querySelector(".tc-dose").classList.contains("tc-invalid"), "dose marked");
+  });
+
+  await test("Tablet splitting setting: whole tablets refuse ½, quarters allow ¼", () => {
+    type($("#tabletStrength"), 5); addStd(1.25,1,4);
+    click("#calculateButton");
+    ok(!$("#formMessages").hidden, "refused with halves (default)");
+    $("#splitTablets").value = "4"; $("#splitTablets").dispatchEvent(new W.Event("change", { bubbles: true }));
+    ok($("#formMessages").hidden, "message cleared when the setting changes");
+    click("#calculateButton");
+    eq(out().sig, "Take ¼ tablet (1.25 mg) once a day for 4 days", "quarters allowed");
+    $("#splitTablets").value = "1"; type(visibleSteps()[0].querySelector(".tc-dose"), 2.5);
+    click("#calculateButton");
+    ok(/can't be given with whole tablets only/.test($("#formMessages").textContent), "whole only");
+  });
+
+  await test("A rise between steps is pointed out but the results still show", () => {
+    type($("#tabletStrength"), 5); addStd(10,1,5); addStd(20,1,5);
+    click("#calculateButton");
+    eq(out().total, "30 × 5 mg tablets", "results shown");
+    eq($$("#formWarnings li").map(li => li.textContent), ["Step 2 (20 mg a day) is higher than step 1 (10 mg a day). Check this is intended."], "warning");
+    ok($("#formMessages").hidden, "not a blocking message");
+  });
+
+  await test("Time-dose: a step with no pairs points at its Add button", () => {
+    setMode("timeDosePairs"); type($("#tabletStrength"), 5);
+    click("#addTaperStepButton"); type(visibleSteps()[0].querySelector(".tc-duration"), 3);
+    click("#calculateButton");
+    eq($$("#formMessages li").map(li => li.textContent), ["Step 1: add at least one dose-time pair."], "message");
+  });
+
+  await test("No steps: asks for one", () => {
+    type($("#tabletStrength"), 5);
+    click("#calculateButton");
+    eq($$("#formMessages li").map(li => li.textContent), ["Add at least one taper step."], "messages");
+  });
+
+  await test("Changing calculator type keeps each type's steps", () => {
+    type($("#tabletStrength"), 5);
+    addStd(10,1,7); addStd(5,1,7);
+    setMode("timeDosePairs");
+    eq(visibleSteps().length, 0, "time-dose starts empty");
+    addTD(3, [[5,"morning"]]);
+    setMode("standard");
+    eq(visibleSteps().length, 2, "standard steps still there");
+    eq(visibleSteps()[0].querySelector(".tc-dose").value, "10", "values kept");
+    click("#calculateButton");
+    eq(out().duration, "14", "calculates from the standard steps only");
+    setMode("timeDosePairs");
+    eq(visibleSteps().length, 1, "time-dose step still there");
+  });
+
+  await test("Each label is linked to its own field", () => {
+    type($("#tabletStrength"), 5); addStd(1,1,1); addStd(1,1,1);
+    const ids = $$(".tc-steps input").map(i => i.id);
+    ok(ids.every(Boolean) && new Set(ids).size === ids.length, "unique ids");
+    ok($$(".tc-steps label").every(l => l.htmlFor && D.getElementById(l.htmlFor)), "labels point at fields");
+  });
+
+  await test("PDF: same rows as v1.0 for case A", () => {
+    type($("#tabletStrength"), 5);
+    [[40,1,5],[30,1,5],[20,1,5],[10,1,5],[5,1,5]].forEach(s => addStd(...s));
+    type($("#medicationName"), "Prednisone"); $("#startDatePicker").value = "2027-01-04";
+    click("#downloadPDFButton");
+    const pdf = W.__pdf;
+    ok(pdf && pdf.saved === "tapering_schedule.pdf", "PDF saved");
+    const t = pdf.texts.map(x => x.t);
+    ok(t.includes("Medication Schedule") && t.includes("for Prednisone"), "title");
+    ok(t.includes("04-01-2027") && t.includes("40 mg (8 × 5 mg tablets)") && t.includes("once a day"), "first row");
+    ok(t.includes("28-01-2027") && t.includes("5 mg (1 × 5 mg tablet)"), "last row");
+    eq(t.filter(x => /^\d\d-\d\d-\d{4}$/.test(x)).length, 25, "25 dated rows");
+    ok(t.includes("Page 1"), "page number");
+  });
+
+  await test("PDF: blocked with a message when the start date or steps are missing", () => {
+    type($("#tabletStrength"), 5); addStd(10,1,"");
+    $("#startDatePicker").value = "";
+    click("#downloadPDFButton");
+    eq(W.__pdf, null, "no PDF made");
+    eq($$("#pdfMessages li").map(li => li.textContent), ["Step 1: enter the duration.", "Select a valid start date."], "messages");
+  });
+
+  await test("PDF: clear message when the PDF library did not load", () => {
+    W.jspdf = undefined;
+    type($("#tabletStrength"), 5); addStd(10,1,2);
+    click("#downloadPDFButton");
+    ok(/could not be loaded/.test($("#pdfMessages").textContent), "message shown");
+  });
+
+  await test("More Info opens and closes", () => {
+    ok($("#infoBar").hidden, "starts closed");
+    click("#infoToggle");
+    ok(!$("#infoBar").hidden && $("#infoToggle").getAttribute("aria-expanded") === "true", "opens");
+    click("#infoToggle");
+    ok($("#infoBar").hidden, "closes");
+  });
+
+  await test("Start date defaults to today; version shown in title and footer", () => {
+    const d = new Date();
+    const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+    eq($("#startDatePicker").value, iso, "start date");
+    ok(/\(v1\.2\)/.test(D.title), "title version");
+    ok(/v1\.2, revised/.test($("#calc_source").textContent), "footer version");
+  });
+
+  const failed = results.filter(r => !r.ok);
+  const ol = document.getElementById("results");
+  for (const r of results) {
+    const li = document.createElement("li");
+    li.className = r.ok ? "pass" : "fail";
+    li.textContent = (r.ok ? "PASS " : "FAIL ") + r.name;
+    if (!r.ok) { const pre = document.createElement("pre"); pre.textContent = r.msg; li.appendChild(pre); }
+    ol.appendChild(li);
+  }
+  const summary = document.getElementById("summary");
+  summary.textContent = `${results.length - failed.length}/${results.length} pass`;
+  summary.className = failed.length ? "fail" : "pass";
+  window.TEST_RESULTS = { total: results.length, failed: failed.length, failures: failed };
+})();
+</script>
+</body>
+</html>

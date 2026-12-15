@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="UTF-8">
+<title>Tapering calculator: engine tests</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 20px; }
+  .pass { color: #176f2c; } .fail { color: #b00020; font-weight: bold; }
+  pre { background: #f6f6f6; padding: 6px; white-space: pre-wrap; }
+  #summary { font-size: 18px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<h1>Engine tests (taper-engine.js)</h1>
+<div id="summary">Running…</div>
+<ol id="results"></ol>
+<script src="../taper-engine.js"></script>
+<script>
+// Reference cases A–F are docs/REFERENCE-CASES.md. v1.2 keeps v1.0's quantities, durations and
+// dates for A, B, C and F, with new wording; D and E (v1.0 faults) are now refused with a reason.
+(function () {
+  const E = window.TaperEngine;
+  const results = [];
+  const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function test(name, fn) {
+    try { const msg = fn(); results.push({ name, ok: msg === true || msg === undefined, msg: msg === true ? "" : msg }); }
+    catch (e) { results.push({ name, ok: false, msg: String(e && e.stack || e) }); }
+  }
+  function expectEq(actual, expected, label) {
+    if (!eq(actual, expected)) throw new Error(`${label || "value"}\n  expected ${JSON.stringify(expected)}\n  actual   ${JSON.stringify(actual)}`);
+  }
+  const START = new Date(2027, 0, 4);
+  const HALVES = { split: 2 }, WHOLE = { split: 1 }, QUARTERS = { split: 4 };
+  const std = (dose, frequency, duration) => ({ dose, frequency, duration });
+  const vs = (strength, dose, frequency, duration) => ({ strength, dose, frequency, duration });
+  const td = (duration, pairs) => ({ duration, pairs: pairs.map(([dose, time]) => ({ dose, time })) });
+  const fields = p => p.map(x => [x.step, x.pair, x.field]);
+
+  function refCase(id, mode, strength, steps, exp) {
+    test(`Reference case ${id}`, () => {
+      expectEq(E.validate(mode, strength, steps, HALVES), [], "no validation problems");
+      const r = E.calculate(mode, strength, steps);
+      expectEq(r.totalText, exp.total, "total");
+      expectEq(r.notKeptText, exp.notKept || "", "total if split pieces are not kept");
+      expectEq(String(r.totalDuration), exp.duration, "duration");
+      expectEq(r.sig, exp.sig, "sig");
+      const rows = E.buildSchedule(mode, strength, steps, START);
+      expectEq(rows.length, exp.rows, "schedule rows");
+      expectEq(rows[0], exp.first, "first row");
+      expectEq(rows[rows.length - 1], exp.last, "last row");
+    });
+  }
+
+  refCase("A", "standard", 5, [std(40,1,5), std(30,1,5), std(20,1,5), std(10,1,5), std(5,1,5)], {
+    total: "105 × 5 mg tablets", duration: "25",
+    sig: "Take 8 tablets (40 mg) once a day for 5 days, then 6 tablets (30 mg) once a day for 5 days, then 4 tablets (20 mg) once a day for 5 days, then 2 tablets (10 mg) once a day for 5 days, then 1 tablet (5 mg) once a day for 5 days",
+    rows: 25, first: { date: "04-01-2027", dosage: "40 mg (8 × 5 mg tablets)", frequency: "once a day" },
+    last: { date: "28-01-2027", dosage: "5 mg (1 × 5 mg tablet)", frequency: "once a day" } });
+
+  refCase("B", "timeDosePairs", 5, [td(7, [[10,"morning"],[5,"night"]]), td(7, [[5,"morning"],[2.5,"night"]]), td(7, [[2.5,"morning"]])], {
+    total: "35 × 5 mg tablets", notKept: "42 × 5 mg tablets", duration: "21",
+    sig: "Take 2 tablets (10 mg) in the morning and 1 tablet (5 mg) at night for 7 days, then 1 tablet (5 mg) in the morning and ½ tablet (2.5 mg) at night for 7 days, then ½ tablet (2.5 mg) in the morning for 7 days",
+    rows: 35, first: { date: "04-01-2027", dosage: "10 mg (2 × 5 mg tablets)", timeOfDay: "Morning" },
+    last: { date: "24-01-2027", dosage: "2.5 mg (½ × 5 mg tablet)", timeOfDay: "Morning" } });
+
+  refCase("C", "variableStrength", NaN, [vs(20,20,1,14), vs(10,10,1,14), vs(5,5,1,14), vs(1,2,1,14)], {
+    total: "28 × 1 mg tablets, 14 × 5 mg tablets, 14 × 10 mg tablets, 14 × 20 mg tablets", duration: "56",
+    sig: "Take 1 × 20 mg tablet (20 mg) once a day for 14 days, then 1 × 10 mg tablet (10 mg) once a day for 14 days, then 1 × 5 mg tablet (5 mg) once a day for 14 days, then 2 × 1 mg tablets (2 mg) once a day for 14 days",
+    rows: 56, first: { date: "04-01-2027", dosage: "20 mg (1 × 20 mg tablet)", frequency: "once a day" },
+    last: { date: "28-02-2027", dosage: "2 mg (2 × 1 mg tablets)", frequency: "once a day" } });
+
+  test("Reference case D (v1.0 accepted 0.34 of a tablet): refused, nearest doses offered", () => {
+    const p = E.validate("standard", 10, [std(3.4,1,14)], HALVES);
+    expectEq(fields(p), [[0,null,"dose"]], "problem on the dose");
+    expectEq(p[0].message, "Step 1: 3.4 mg is 0.34 of a 10 mg tablet, which can't be given with halves. Nearest doses that can be given: 5 mg. Or allow quarter tablets, or use another tablet strength (Variable Strength Taper).");
+    expectEq(E.undeliverable(3.4, 10, 4), { count: 0.34, below: 2.5, above: 5 }, "with quarters: 2.5 or 5 mg");
+  });
+
+  test("Reference case E (v1.0 printed 0.3333333333333333): a third of a tablet is refused", () => {
+    const p = E.validate("variableStrength", NaN, [vs(15,5,1,7)], HALVES);
+    expectEq(fields(p), [[0,null,"dose"]]);
+    ok(/5 mg is 0\.33 of a 15 mg tablet/.test(p[0].message), p[0].message);
+  });
+
+  refCase("F (removed middle step)", "standard", 5, [std(10,2,7), std(5,2,7)], {
+    total: "42 × 5 mg tablets", duration: "14",
+    sig: "Take 2 tablets (10 mg) twice a day for 7 days, then 1 tablet (5 mg) twice a day for 7 days",
+    rows: 14, first: { date: "04-01-2027", dosage: "10 mg (2 × 5 mg tablets)", frequency: "twice a day" },
+    last: { date: "17-01-2027", dosage: "5 mg (1 × 5 mg tablet)", frequency: "twice a day" } });
+
+  function ok(cond, label) { if (!cond) throw new Error(label); }
+
+  // ---- Tablet pieces ----
+  test("Whole tablets only: 2.5 mg from 5 mg refused, 10 mg allowed", () => {
+    expectEq(fields(E.validate("standard", 5, [std(2.5,1,1)], WHOLE)), [[0,null,"dose"]]);
+    expectEq(E.validate("standard", 5, [std(10,1,1)], WHOLE), []);
+  });
+  test("Halves (default): 7.5 mg from 5 mg allowed, 6.25 mg refused", () => {
+    expectEq(E.validate("standard", 5, [std(7.5,1,1)]), [], "default is halves");
+    expectEq(fields(E.validate("standard", 5, [std(6.25,1,1)], HALVES)), [[0,null,"dose"]]);
+  });
+  test("Quarters: 6.25 mg and 1.25 mg from 5 mg allowed; 1 mg refused", () => {
+    expectEq(E.validate("standard", 5, [std(6.25,1,1), std(1.25,1,1)], QUARTERS), []);
+    const p = E.validate("standard", 5, [std(1,1,1)], QUARTERS);
+    ok(/Nearest doses that can be given: 1\.25 mg\. Or use another tablet strength/.test(p[0].message), p[0].message);
+  });
+  test("Nearest doses below and above", () => {
+    expectEq(E.undeliverable(6, 5, 2), { count: 1.2, below: 5, above: 7.5 });
+    expectEq(E.undeliverable(0.3, 0.5, 1), { count: 0.6, below: null, above: 0.5 });
+    expectEq(E.undeliverable(7.5, 5, 2), null);
+  });
+  test("Decimal strengths are not tripped up by rounding (0.1 + 0.2 style errors)", () => {
+    expectEq(E.validate("standard", 0.1, [std(0.3,1,1), std(0.7,1,1)], WHOLE), []);
+    expectEq(E.validate("standard", 0.25, [std(0.375,1,1)], { split: 2 }), []);
+  });
+  test("Time-dose pairs: each dose checked, named by its time", () => {
+    const p = E.validate("timeDosePairs", 5, [td(7, [[10,"morning"],[3,"night"]])], HALVES);
+    expectEq(fields(p), [[0,1,"dose"]]);
+    ok(/^Step 1, night dose: 3 mg/.test(p[0].message), p[0].message);
+  });
+  test("Variable strength: each step checked against its own strength", () => {
+    expectEq(E.validate("variableStrength", NaN, [vs(20,10,1,7), vs(1,0.5,1,7)], HALVES), []);
+    expectEq(fields(E.validate("variableStrength", NaN, [vs(20,10,1,7), vs(1,0.5,1,7)], WHOLE)), [[0,null,"dose"],[1,null,"dose"]]);
+  });
+
+  // ---- Final-table checks ----
+  test("Tablet strength missing, zero or negative", () => {
+    for (const s of [NaN, 0, -5]) expectEq(fields(E.validate("standard", s, [std(10,1,7)])), [[null,null,"tabletStrength"]], `strength ${s}`);
+  });
+  test("Variable strength does not need the shared tablet strength", () => expectEq(E.validate("variableStrength", NaN, [vs(5,5,1,7)]), []));
+  test("No steps", () => expectEq(fields(E.validate("standard", 5, [])), [[null,null,"steps"]]));
+  test("Blank fields are named with their step", () => {
+    const p = E.validate("standard", 5, [std(10,1,7), std(NaN,1,NaN)]);
+    expectEq(fields(p), [[1,null,"dose"],[1,null,"duration"]]);
+    expectEq(p[0].message, "Step 2: enter the dose.");
+  });
+  test("Zero and negative doses, durations and frequencies refused", () => {
+    const p = E.validate("standard", 5, [std(0,1,7), std(-5,1,7), std(5,0,7), std(5,1,0), std(5,1,-3)]);
+    expectEq(fields(p), [[0,null,"dose"],[1,null,"dose"],[2,null,"frequency"],[3,null,"duration"],[4,null,"duration"]]);
+    expectEq(p[0].message, "Step 1: the dose must be greater than 0.");
+  });
+  test("Duration and times per day must be whole numbers", () => {
+    const p = E.validate("standard", 5, [std(5,1.5,7), std(5,1,2.5)]);
+    expectEq(p.map(x => x.message), ["Step 1: the times per day must be a whole number, 1 or more.", "Step 2: the duration must be a whole number of days, 1 or more."]);
+  });
+  test("Variable strength: zero step strength refused", () => {
+    expectEq(fields(E.validate("variableStrength", NaN, [vs(0,5,1,7)])), [[0,null,"strength"]]);
+  });
+  test("Time-dose: blank duration, blank dose, no pairs, repeated time", () => {
+    const p = E.validate("timeDosePairs", 5, [td(NaN, [[10,"morning"],[NaN,"night"]]), td(3, []), td(3, [[5,"night"],[5,"night"]])]);
+    expectEq(fields(p), [[0,null,"duration"],[0,1,"dose"],[1,null,"pairs"],[2,1,"time"]]);
+    expectEq(p[2].message, "Step 2: add at least one dose-time pair.");
+    expectEq(p[3].message, "Step 3 has two night doses: combine them into one.");
+  });
+  test("Unknown mode", () => expectEq(fields(E.validate("other", 5, [std(1,1,1)])), [[null,null,"mode"]]));
+
+  // ---- Warnings (do not stop the calculation) ----
+  test("A rise between steps and more than 4 times a day are pointed out", () => {
+    expectEq(E.warnings("standard", 5, [std(10,1,5), std(20,1,5), std(5,6,1)]), [
+      "Step 2 (20 mg a day) is higher than step 1 (10 mg a day). Check this is intended.",
+      "Step 3 (30 mg a day) is higher than step 2 (20 mg a day). Check this is intended.",
+      "Step 3 is 6 times a day. Check this is intended."]);
+    expectEq(E.warnings("timeDosePairs", 5, [td(7, [[10,"morning"],[5,"night"]]), td(7, [[10,"morning"]])]), [], "a falling daily total");
+  });
+
+  // ---- Quantities ----
+  test("Split tablets: count if the rest is kept, and if it is thrown away", () => {
+    const r = E.calculate("standard", 5, [std(7.5,1,3), std(2.5,2,1)]);
+    expectEq(r.tablets, [{ strength: 5, kept: 6, notKept: 8 }]);
+    expectEq([r.totalText, r.notKeptText], ["6 × 5 mg tablets", "8 × 5 mg tablets"]);
+  });
+  test("Whole tablets give no second count; one tablet is singular", () => {
+    const r = E.calculate("standard", 5, [std(5,1,1)]);
+    expectEq([r.totalText, r.notKeptText], ["1 × 5 mg tablet", ""]);
+  });
+  test("Variable strength totals sorted by strength", () => {
+    const r = E.calculate("variableStrength", NaN, [vs(20,20,1,2), vs(2.5,2.5,1,2), vs(10,5,1,3)]);
+    expectEq(r.totalText, "2 × 2.5 mg tablets, 2 × 10 mg tablets, 2 × 20 mg tablets");
+    expectEq(r.notKeptText, "2 × 2.5 mg tablets, 3 × 10 mg tablets, 2 × 20 mg tablets");
+  });
+
+  // ---- Wording ----
+  test("formatPortion", () => expectEq([2, 1.5, 0.5, 0.25, 0.75, 2.25, 0.34].map(E.formatPortion), ["2", "1½", "½", "¼", "¾", "2¼", "0.34"]));
+  test("Sig: halves, quarters, one day, three times a day", () => {
+    expectEq(E.calculate("standard", 5, [std(7.5,3,1), std(1.25,1,2)]).sig, "Take 1½ tablets (7.5 mg) 3 times a day for 1 day, then ¼ tablet (1.25 mg) once a day for 2 days");
+  });
+  test("Sig: variable strength below one tablet", () => {
+    expectEq(E.calculate("variableStrength", NaN, [vs(15,7.5,1,3)]).sig, "Take ½ of a 15 mg tablet (7.5 mg) once a day for 3 days");
+  });
+  test("Sig and schedule: times of day in day order whatever order they were entered", () => {
+    const steps = [td(1, [[5,"night"],[2.5,"midday"],[10,"morning"],[5,"evening"]])];
+    expectEq(E.calculate("timeDosePairs", 5, steps).sig, "Take 2 tablets (10 mg) in the morning and ½ tablet (2.5 mg) at midday and 1 tablet (5 mg) in the evening and 1 tablet (5 mg) at night for 1 day");
+    expectEq(E.buildSchedule("timeDosePairs", 5, steps, START).map(r => r.timeOfDay), ["Morning", "Midday", "Evening", "Night"]);
+  });
+
+  // ---- Dates ----
+  test("parseISODate accepts real dates only", () => {
+    expectEq(E.formatDate(E.parseISODate("2027-01-04")), "04-01-2027");
+    expectEq([E.parseISODate(""), E.parseISODate("2027-02-30"), E.parseISODate("04/01/2027")], [null, null, null]);
+  });
+  test("Schedule crosses month and leap-year ends", () => {
+    expectEq(E.buildSchedule("standard", 5, [std(5,1,3)], new Date(2028, 1, 28)).map(r => r.date), ["28-02-2028", "29-02-2028", "01-03-2028"]);
+  });
+  test("Schedule does not change the start date passed in", () => {
+    const d = new Date(2027, 0, 4);
+    E.buildSchedule("standard", 5, [std(5,1,10)], d);
+    expectEq(E.formatDate(d), "04-01-2027");
+  });
+  test("Daylight-saving change (NZ, 4 Apr 2027) keeps one row per date", () => {
+    expectEq(E.buildSchedule("standard", 5, [std(5,1,4)], new Date(2027, 3, 3)).map(r => r.date), ["03-04-2027", "04-04-2027", "05-04-2027", "06-04-2027"]);
+  });
+
+  // ---- Report ----
+  const failed = results.filter(r => !r.ok);
+  const ol = document.getElementById("results");
+  for (const r of results) {
+    const li = document.createElement("li");
+    li.className = r.ok ? "pass" : "fail";
+    li.textContent = (r.ok ? "PASS " : "FAIL ") + r.name;
+    if (!r.ok) { const pre = document.createElement("pre"); pre.textContent = r.msg; li.appendChild(pre); }
+    ol.appendChild(li);
+  }
+  const summary = document.getElementById("summary");
+  summary.textContent = `${results.length - failed.length}/${results.length} pass`;
+  summary.className = failed.length ? "fail" : "pass";
+  window.TEST_RESULTS = { total: results.length, failed: failed.length, failures: failed };
+})();
+</script>
+</body>
+</html>
