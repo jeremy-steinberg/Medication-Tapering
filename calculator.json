@@ -1,0 +1,7 @@
+{
+  "name": "Medication Tapering Calculator",
+  "shortcode": "tapering_calculator",
+  "html": "wordpress.html",
+  "jquery": false,
+  "scripts": ["wordpress-embed.js"]
+}

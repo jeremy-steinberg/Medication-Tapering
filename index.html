@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<!-- v1.1 (15 Dec 2026): same calculations as v1.0, restructured. Runs in an iframe on the site (wordpress.html, calculator.json, frame-height.js), so the theme and the calculator no longer restyle each other. Calculations moved to taper-engine.js with browser tests. Problems are shown beside the form instead of pop-ups, and changing the calculator type keeps the steps entered for each type. -->
+<!-- v1.0 (30 Nov 2025): "Tapering - Triple": standard, time-dose pairs and variable-strength tapers with a PDF schedule (now in archive/). -->
+<html lang="en-NZ">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Medication Tapering Calculator (v1.1)</title>
+  <link rel="stylesheet" href="styles.css?v=1.1">
+</head>
+<body>
+<div id="taperingCalculator">
+  <h1>Medication Tapering Calculator</h1>
+  <button type="button" id="infoToggle" class="tc-info-toggle" aria-expanded="false" aria-controls="infoBar">
+    More Info <span class="tc-chevron" aria-hidden="true"></span>
+  </button>
+
+  <div id="infoBar" hidden>
+    <p>Welcome to the Medication Tapering Calculator. This tool is designed to assist doctors in creating tapering schedules when prescribing. There are three tapering calculation methods: standard (fixed strength tablets and fixed dosing within each day), time-dose pairs (different dosing at different times of the day), and variable strength (different strength tablets across the schedule) tapers. Please ensure accurate input of medication strengths and dosages to generate a precise tapering plan. Remember, this calculator is a guide only.</p>
+  </div>
+
+  <form id="taperForm" novalidate>
+    <label for="calculatorType">Calculator Type:</label>
+    <select id="calculatorType" class="tc-select">
+      <option value="standard">Standard</option>
+      <option value="timeDosePairs">Time-Dose Pairs</option>
+      <option value="variableStrength">Variable Strength Taper</option>
+    </select>
+
+    <div id="tabletStrengthContainer">
+      <label for="tabletStrength">Tablet Strength (mg):</label>
+      <input type="number" id="tabletStrength" inputmode="decimal" min="0" step="any">
+    </div>
+
+    <div id="taperScheduleDiv">
+      <h3>Taper Schedule:</h3>
+      <div class="tc-steps" data-mode="standard"></div>
+      <div class="tc-steps" data-mode="timeDosePairs" hidden></div>
+      <div class="tc-steps" data-mode="variableStrength" hidden></div>
+    </div>
+
+    <button type="button" id="addTaperStepButton">Add Taper Step</button>
+    <div id="formMessages" class="tc-messages" role="alert" aria-live="assertive" hidden></div>
+    <button type="button" id="calculateButton">Calculate</button>
+  </form>
+
+  <div class="resultsBox" aria-live="polite">
+    <h2>Results:</h2>
+    <p>Total Tablets to Prescribe: <span id="totalTablets"></span></p>
+    <p>Total Duration of Taper: <span id="totalDuration"></span> days</p>
+    <p>Sig: <span id="sigResult"></span></p>
+  </div>
+
+  <div class="scheduleStartBox">
+    <h2>Schedule PDF Download:</h2>
+    <p><label for="medicationName">Medication Name (optional):</label>
+      <input type="text" id="medicationName" name="medication-name"></p>
+    <p><label for="startDatePicker">Select Start Date:</label>
+      <input type="date" id="startDatePicker" name="start-date" required></p>
+    <div id="pdfMessages" class="tc-messages" role="alert" aria-live="assertive" hidden></div>
+    <button type="button" id="downloadPDFButton">Download Schedule as PDF</button>
+  </div>
+
+  <div id="calc_source">
+    <p>Calculator written by Dr Jeremy Steinberg, GP, Auckland, <a href="https://www.jackofallorgans.com/contact" target="_top">contact</a> for suggestions.</p>
+    <p>Medication Tapering Calculator v1.1, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
+  </div>
+</div>
+
+<template id="tplStandard">
+  <div class="taperStep">
+    <div class="input-group"><label>Dose (mg):</label><input type="number" class="tc-dose" inputmode="decimal" step="any"></div>
+    <div class="input-group"><label>Times per Day:</label><input type="number" class="tc-frequency" inputmode="numeric" step="any"></div>
+    <div class="input-group"><label>Duration (days):</label><input type="number" class="tc-duration" inputmode="numeric" step="any"></div>
+    <div class="input-group removeButtonContainer"><button type="button" class="tc-remove-step">Remove</button></div>
+  </div>
+</template>
+
+<template id="tplVariable">
+  <div class="taperStep">
+    <div class="input-group"><label>Tablet Strength (mg):</label><input type="number" class="tc-strength" inputmode="decimal" step="any"></div>
+    <div class="input-group"><label>Dose (mg):</label><input type="number" class="tc-dose" inputmode="decimal" step="any"></div>
+    <div class="input-group"><label>Times per Day:</label><input type="number" class="tc-frequency" inputmode="numeric" step="any"></div>
+    <div class="input-group"><label>Duration (days):</label><input type="number" class="tc-duration" inputmode="numeric" step="any"></div>
+    <div class="input-group removeButtonContainer"><button type="button" class="tc-remove-step">Remove</button></div>
+  </div>
+</template>
+
+<template id="tplTimeDose">
+  <div class="taperStep">
+    <div class="input-group duration-input-group"><label>Duration (days):</label><input type="number" class="tc-duration" inputmode="numeric" step="any"></div>
+    <div class="tc-pairs-container">
+      <div class="doseTimePairs"></div>
+      <button type="button" class="tc-add-pair">Add Dose-Time Pair</button>
+    </div>
+    <button type="button" class="tc-remove-step">Remove Taper Step</button>
+  </div>
+</template>
+
+<template id="tplPair">
+  <div class="doseTimePair">
+    <div class="input-group"><label>Dose (mg):</label><input type="number" class="tc-dose" inputmode="decimal" step="any"></div>
+    <div class="input-group"><label>Time of Day:</label>
+      <select class="tc-time tc-select">
+        <option value="morning">Morning 🌅</option>
+        <option value="midday">Midday 🌤️</option>
+        <option value="evening">Evening 🌆</option>
+        <option value="night">Night 🌙</option>
+      </select>
+    </div>
+    <button type="button" class="tc-remove-pair">Remove Dose-Time Pair</button>
+  </div>
+</template>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="taper-engine.js?v=1.1"></script>
+<script src="app.js?v=1.1"></script>
+<script src="frame-height.js?v=1.1"></script>
+</body>
+</html>

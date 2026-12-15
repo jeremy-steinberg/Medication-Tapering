@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="UTF-8">
+<title>Tapering calculator: engine tests</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 20px; }
+  .pass { color: #176f2c; } .fail { color: #b00020; font-weight: bold; }
+  pre { background: #f6f6f6; padding: 6px; white-space: pre-wrap; }
+  #summary { font-size: 18px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<h1>Engine tests (taper-engine.js)</h1>
+<div id="summary">Running…</div>
+<ol id="results"></ol>
+<script src="../taper-engine.js"></script>
+<script>
+// Reference cases A–F are docs/REFERENCE-CASES.md: the outputs v1.0 gave on 15 Dec 2026.
+// In v1.1 they must be unchanged (D and E record faults that v1.2 fixes; change those tests then).
+(function () {
+  const E = window.TaperEngine;
+  const results = [];
+  const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function test(name, fn) {
+    try { const msg = fn(); results.push({ name, ok: msg === true || msg === undefined, msg: msg === true ? "" : msg }); }
+    catch (e) { results.push({ name, ok: false, msg: String(e && e.stack || e) }); }
+  }
+  function expectEq(actual, expected, label) {
+    if (!eq(actual, expected)) throw new Error(`${label || "value"}\n  expected ${JSON.stringify(expected)}\n  actual   ${JSON.stringify(actual)}`);
+  }
+  const START = new Date(2027, 0, 4);
+  const std = (dose, frequency, duration) => ({ dose, frequency, duration });
+  const vs = (strength, dose, frequency, duration) => ({ strength, dose, frequency, duration });
+  const td = (duration, pairs) => ({ duration, pairs: pairs.map(([dose, time]) => ({ dose, time })) });
+
+  function refCase(id, mode, strength, steps, exp) {
+    test(`Reference case ${id}`, () => {
+      expectEq(E.validate(mode, strength, steps), [], "no validation problems");
+      const r = E.calculate(mode, strength, steps);
+      expectEq(r.totalText, exp.total, "total");
+      expectEq(String(r.totalDuration), exp.duration, "duration");
+      expectEq(r.sig, exp.sig, "sig");
+      const rows = E.buildSchedule(mode, strength, steps, START);
+      expectEq(rows.length, exp.rows, "schedule rows");
+      expectEq(rows[0], exp.first, "first row");
+      expectEq(rows[rows.length - 1], exp.last, "last row");
+    });
+  }
+
+  refCase("A", "standard", 5, [std(40,1,5), std(30,1,5), std(20,1,5), std(10,1,5), std(5,1,5)], {
+    total: "105", duration: "25",
+    sig: "Take 8 tablet(s) once a day for 5 days; then 6 tablet(s) once a day for 5 days; then 4 tablet(s) once a day for 5 days; then 2 tablet(s) once a day for 5 days; then 1 tablet(s) once a day for 5 days",
+    rows: 25, first: { date: "04-01-2027", dosage: "40mg (8 x 5mg tablets)", frequency: "1 time" },
+    last: { date: "28-01-2027", dosage: "5mg (1 x 5mg tablet)", frequency: "1 time" } });
+
+  refCase("B", "timeDosePairs", 5, [td(7, [[10,"morning"],[5,"night"]]), td(7, [[5,"morning"],[2.5,"night"]]), td(7, [[2.5,"morning"]])], {
+    total: "35", duration: "21",
+    sig: "Take 2 tablet(s) in the morning and 1 tablet(s) in the night for 7 days; then 1 tablet(s) in the morning and 0.5 tablet(s) in the night for 7 days; then 0.5 tablet(s) in the morning for 7 days",
+    rows: 35, first: { date: "04-01-2027", dosage: "10mg (2 x 5mg tablets)", timeOfDay: "morning" },
+    last: { date: "24-01-2027", dosage: "2.5mg (0.5 x 5mg tablets)", timeOfDay: "morning" } });
+
+  refCase("C", "variableStrength", NaN, [vs(20,20,1,14), vs(10,10,1,14), vs(5,5,1,14), vs(1,2,1,14)], {
+    total: "28 tablet(s) of 1mg; 14 tablet(s) of 5mg; 14 tablet(s) of 10mg; 14 tablet(s) of 20mg", duration: "56",
+    sig: "Take 1 20mg tablet(s) once a day for 14 days; then 1 10mg tablet(s) once a day for 14 days; then 1 5mg tablet(s) once a day for 14 days; then 2 1mg tablet(s) once a day for 14 days",
+    rows: 56, first: { date: "04-01-2027", dosage: "20mg (1 x 20mg tablet)", frequency: "1 time" },
+    last: { date: "28-02-2027", dosage: "2mg (2 x 1mg tablets)", frequency: "1 time" } });
+
+  refCase("D (v1.0 fault: 0.34 of a tablet accepted)", "standard", 10, [std(3.4,1,14)], {
+    total: "5", duration: "14", sig: "Take 0.34 tablet(s) once a day for 14 days",
+    rows: 14, first: { date: "04-01-2027", dosage: "3.4mg (0.34 x 10mg tablets)", frequency: "1 time" },
+    last: { date: "17-01-2027", dosage: "3.4mg (0.34 x 10mg tablets)", frequency: "1 time" } });
+
+  refCase("E (v1.0 fault: unrounded sig)", "variableStrength", NaN, [vs(15,5,1,7)], {
+    total: "3 tablet(s) of 15mg", duration: "7", sig: "Take 0.3333333333333333 15mg tablet(s) once a day for 7 days",
+    rows: 7, first: { date: "04-01-2027", dosage: "5mg (0.33 x 15mg tablets)", frequency: "1 time" },
+    last: { date: "10-01-2027", dosage: "5mg (0.33 x 15mg tablets)", frequency: "1 time" } });
+
+  // F: v1.0 entered three steps and removed the middle one; the engine is given the two left.
+  refCase("F (removed middle step)", "standard", 5, [std(10,2,7), std(5,2,7)], {
+    total: "42", duration: "14", sig: "Take 2 tablet(s) twice a day for 7 days; then 1 tablet(s) twice a day for 7 days",
+    rows: 14, first: { date: "04-01-2027", dosage: "10mg (2 x 5mg tablets)", frequency: "2 times" },
+    last: { date: "17-01-2027", dosage: "5mg (1 x 5mg tablet)", frequency: "2 times" } });
+
+  // ---- Validation (same rules as v1.0, now reported per field) ----
+  test("Tablet strength missing, zero or negative", () => {
+    for (const s of [NaN, 0, -5]) {
+      const p = E.validate("standard", s, [std(10,1,7)]);
+      expectEq(p.map(x => x.field), ["tabletStrength"], `strength ${s}`);
+    }
+  });
+  test("Variable strength does not need the shared tablet strength", () => {
+    expectEq(E.validate("variableStrength", NaN, [vs(5,5,1,7)]), []);
+  });
+  test("No steps", () => expectEq(E.validate("standard", 5, []).map(x => x.field), ["steps"]));
+  test("Blank step fields are named with their step", () => {
+    const p = E.validate("standard", 5, [std(10,1,7), std(NaN,1,NaN)]);
+    expectEq(p.map(x => [x.step, x.field]), [[1,"dose"],[1,"duration"]]);
+    expectEq(p[0].message, "Step 2: enter the dose.");
+  });
+  test("Variable strength: blank step strength", () => {
+    expectEq(E.validate("variableStrength", NaN, [vs(NaN,5,1,7)]).map(x => x.field), ["strength"]);
+  });
+  test("Time-dose: blank duration and blank pair dose", () => {
+    const p = E.validate("timeDosePairs", 5, [td(NaN, [[10,"morning"],[NaN,"night"]])]);
+    expectEq(p.map(x => [x.step, x.pair, x.field]), [[0,null,"duration"],[0,1,"dose"]]);
+  });
+  test("Unknown mode", () => expectEq(E.validate("other", 5, [std(1,1,1)]).map(x => x.field), ["mode"]));
+
+  // ---- Helpers ----
+  test("formatTablets", () => {
+    expectEq([2, 1.5, 1/3, 0.125, 0.34].map(E.formatTablets), ["2", "1.5", "0.33", "0.13", "0.34"]);
+  });
+  test("numberToWords", () => expectEq([1, 3, 10, 11].map(E.numberToWords), ["one", "three", "ten", "11"]));
+  test("Variable-strength sig uses words for frequency, standard uses digits (as v1.0)", () => {
+    expectEq(E.calculate("variableStrength", NaN, [vs(5,5,3,2)]).sig, "Take 1 5mg tablet(s) three times a day for 2 days");
+    expectEq(E.calculate("standard", 5, [std(5,3,2)]).sig, "Take 1 tablet(s) 3 times a day for 2 days");
+  });
+  test("parseISODate accepts real dates only", () => {
+    expectEq(E.formatDate(E.parseISODate("2027-01-04")), "04-01-2027");
+    expectEq([E.parseISODate(""), E.parseISODate("2027-02-30"), E.parseISODate("04/01/2027")], [null, null, null]);
+  });
+  test("Schedule crosses month and leap-year ends", () => {
+    const rows = E.buildSchedule("standard", 5, [std(5,1,3)], new Date(2028, 1, 28));
+    expectEq(rows.map(r => r.date), ["28-02-2028", "29-02-2028", "01-03-2028"]);
+  });
+  test("Schedule does not change the start date passed in", () => {
+    const d = new Date(2027, 0, 4);
+    E.buildSchedule("standard", 5, [std(5,1,10)], d);
+    expectEq(E.formatDate(d), "04-01-2027");
+  });
+  test("Daylight-saving change (NZ, 4 Apr 2027) keeps one row per date", () => {
+    const rows = E.buildSchedule("standard", 5, [std(5,1,4)], new Date(2027, 3, 3));
+    expectEq(rows.map(r => r.date), ["03-04-2027", "04-04-2027", "05-04-2027", "06-04-2027"]);
+  });
+  test("Time-dose schedule: one row per dose per day", () => {
+    const rows = E.buildSchedule("timeDosePairs", 5, [td(2, [[5,"morning"],[2.5,"night"]])], START);
+    expectEq(rows.map(r => `${r.date} ${r.timeOfDay}`), ["04-01-2027 morning", "04-01-2027 night", "05-01-2027 morning", "05-01-2027 night"]);
+  });
+
+  // ---- Report ----
+  const failed = results.filter(r => !r.ok);
+  const ol = document.getElementById("results");
+  for (const r of results) {
+    const li = document.createElement("li");
+    li.className = r.ok ? "pass" : "fail";
+    li.textContent = (r.ok ? "PASS " : "FAIL ") + r.name;
+    if (!r.ok) { const pre = document.createElement("pre"); pre.textContent = r.msg; li.appendChild(pre); }
+    ol.appendChild(li);
+  }
+  const summary = document.getElementById("summary");
+  summary.textContent = `${results.length - failed.length}/${results.length} pass`;
+  summary.className = failed.length ? "fail" : "pass";
+  window.TEST_RESULTS = { total: results.length, failed: failed.length, failures: failed };
+})();
+</script>
+</body>
+</html>
