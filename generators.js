@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.5: taper generators (pure functions, no DOM).
+// Medication Tapering Calculator v1.6: taper generators (pure functions, no DOM).
 // Each generator suggests once-a-day steps from the products entered; the page puts them in the
 // taper table, where everything stays editable and is checked again like any hand-made step.
 //
@@ -8,6 +8,8 @@
 //   ssri(opts)        Aiken, Difficult to Treat Depression (Carlat), chapter 46 and Table 46-1:
 //                     linear to the minimum effective dose, one month at the first tapering dose,
 //                     then the table's long tail
+//   steroid(opts)     prednisone or prednisolone after long-term use: ESE/Endocrine Society 2024
+//                     guideline on glucocorticoid-induced adrenal insufficiency, Table 4
 //
 // Each returns { steps: [{ productId, dose, frequency: 1, duration }], notes: [...], needOther,
 // error }. needOther lists step indexes that no product entered can give; the page then adds an
@@ -255,7 +257,62 @@
     return { steps, notes, needOther: fixed, error: null };
   }
 
-  const api = { TABLE_46_1, linear, percentage, ssri, nearestBelow, exact };
+  // ---- Prednisone or prednisolone after long-term use ----
+  // Beuschlein F et al, ESE/Endocrine Society guideline on glucocorticoid-induced adrenal
+  // insufficiency, Eur J Endocrinol 2024;190(5):G25 and J Clin Endocrinol Metab 2024 (doi
+  // 10.1210/clinem/dgae250), Table 4 (suggested taper by
+  // current daily prednisone-equivalent dose):
+  //   > 40 mg     5-10 mg less        every week
+  //   20-40 mg    5 mg less           every week
+  //   10-20 mg    2.5 mg less         every 1-4 weeks
+  //   5-10 mg     1 mg less           every 1-4 weeks
+  //   5 mg        1 mg less           every 4 weeks, without symptoms of adrenal insufficiency
+  //                                   (or after a morning cortisol that shows recovery)
+  // A band's boundary dose belongs to the band below it (20 mg is in "20-40": the next dose is 15).
+  const STEROID_BANDS = [
+    { above: 40, step: null, every: 7 },   // step: o.stepAbove40 (5 or 10)
+    { above: 20, step: 5, every: 7 },
+    { above: 10, step: 2.5, every: null }, // every: o.every10to20
+    { above: 5, step: 1, every: null },    // every: o.every5to10
+    { above: 0, step: 1, every: 28 }
+  ];
+  // o: { products, start, stepAbove40 (5-10), every10to20 (7-28 days), every5to10 (7-28 days),
+  //      below5: "continue" (1 mg every 4 weeks to stop) or "hold" (stay on 5 mg and assess) }
+  function steroid(o) {
+    const err = checkCommon(o, [["start", "current daily dose"], ["stepAbove40", "reduction above 40 mg"], ["every10to20", "days at each dose from 20 to 10 mg"], ["every5to10", "days at each dose from 10 to 5 mg"]]);
+    if (err) return { steps: [], notes: [], needOther: [], error: err };
+    const bandOf = d => STEROID_BANDS.find(b => d > b.above + EPS) || STEROID_BANDS[STEROID_BANDS.length - 1];
+    const stepOf = b => (b.step === null ? o.stepAbove40 : b.step);
+    const everyOf = b => (b.above === 10 ? o.every10to20 : b.above === 5 ? o.every5to10 : b.every);
+    const steps = [];
+    const notes = [];
+    let prev = Infinity;
+    let target = o.start;
+    while (steps.length < MAX_STEPS) {
+      const pick = exact(target, o.products) || nearestBelow(target, prev, o.products);
+      if (!pick) {
+        notes.push(`No dose below ${fmt(prev)} mg can be given with these products, so the taper stops there. Add a 1 mg tablet or a liquid to go further.`);
+        break;
+      }
+      if (Math.abs(pick.dose - target) > EPS) notes.push(`${fmt(target)} mg can't be given with these products; ${fmt(pick.dose)} mg is used instead.`);
+      const band = bandOf(pick.dose);
+      steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration: everyOf(band) });
+      prev = pick.dose;
+      if (pick.dose <= 5 + EPS && o.below5 === "hold") {
+        steps[steps.length - 1].duration = 28;
+        notes.push(`Holds at ${fmt(pick.dose)} mg, within the physiological range (4-6 mg prednisone). From here the guideline suggests either a further gradual taper with clinical monitoring for adrenal insufficiency, or a morning cortisol (R 2.6, R 2.7). Add steps when you decide.`);
+        break;
+      }
+      const next = band.step === null ? Math.max(40, r6(pick.dose - stepOf(band))) : r6(pick.dose - stepOf(band));
+      if (next < 1 - EPS) break; // after 1 mg, stop
+      target = next;
+    }
+    if (steps.length >= MAX_STEPS) notes.push(`Stopped at ${MAX_STEPS} steps.`);
+    notes.push("Taper from the ESE/Endocrine Society 2024 guideline (Table 4): weekly cuts above 20 mg, then 2.5 mg and 1 mg cuts every 1 to 4 weeks, and 1 mg every 4 weeks from 5 mg. Taper only once the underlying condition is controlled (R 2.2); after less than 3 to 4 weeks of treatment the guideline suggests no taper is needed (R 2.1).");
+    return { steps, notes, needOther: [], error: steps.length ? null : "No step could be made with these products." };
+  }
+
+  const api = { TABLE_46_1, STEROID_BANDS, linear, percentage, ssri, steroid, nearestBelow, exact };
   root.TaperGenerators = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

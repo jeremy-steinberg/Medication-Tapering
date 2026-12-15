@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v1.6 (15 Dec 2026): clinical content. "Build a taper" gains the prednisone/prednisolone taper from the ESE/Endocrine Society 2024 guideline (Table 4: weekly cuts above 20 mg, 2.5 mg then 1 mg cuts, 1 mg every 4 weeks from 5 mg, or hold at 5 mg). New "Clinical guidance and sources" section: antidepressant withdrawal vs relapse and what to do (chapter 46, NHS SPS); steroid withdrawal syndrome, morning cortisol, sick-day rules and adrenal crisis (ESE/ES 2024, read in full); sources with editions and dates; independent-tool notice. Choosing a medicine opens its guidance. -->
 <!-- v1.5 (15 Dec 2026): "Build a taper" suggests once-a-day steps from the products entered: the same amount each time, a percentage of the current dose (hyperbolic), or the chapter 46 SSRI taper (linear to the minimum dose, then Table 46-1). Preview first; the steps replace the schedule and stay editable. Doses no product can give get an "other" product (liquid or compounded from a pharmacy). Product names now always show the strength, so products of one brand can be told apart. -->
 <!-- v1.4 (15 Dec 2026): optional NZ product presets (prednisone tablets, prednisolone oral liquid, citalopram, escitalopram, fluoxetine, paroxetine, sertraline). Each fills in product rows with the splitting the data sheet supports, the brand, and a note on its source and funding; all stay editable. -->
 <!-- v1.3 (15 Dec 2026): one schedule model. The three calculator types are replaced by a products list (tablets with their own splitting setting, capsules, liquids in mg/mL measured to a chosen step, or another formulation given "as labelled") and a dosing style (same dose a number of times a day, or set times of day). Each step can use any product, so a taper can go from tablets to a liquid. Switching dosing style keeps what was entered for both. Liquid doses print in mL, with a warning below 0.2 mL. -->
@@ -9,8 +10,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Medication Tapering Calculator (v1.5)</title>
-  <link rel="stylesheet" href="styles.css?v=1.5">
+  <title>Medication Tapering Calculator (v1.6)</title>
+  <link rel="stylesheet" href="styles.css?v=1.6">
 </head>
 <body>
 <div id="taperingCalculator">
@@ -23,6 +24,7 @@
     <p>Welcome to the Medication Tapering Calculator. This tool is designed to assist doctors in creating tapering schedules when prescribing.</p>
     <p><strong>Products:</strong> list what will be dispensed. Tablets can be limited to whole tablets, halves or quarters; capsules are whole only; liquids are entered in mg/mL and measured to the step you choose (0.1 mL with a 1 mL oral syringe, for example); "other" covers compounded products, given in mg as labelled. With more than one product, each step picks its own, so a taper can move from a higher-strength tablet to a lower one, or on to a liquid for the last small doses.</p>
     <p><strong>NZ products:</strong> optionally fill in the NZ brands and strengths for prednisone, prednisolone oral liquid, citalopram, escitalopram, fluoxetine, paroxetine or sertraline. Each sets the splitting its data sheet supports and shows where the facts come from. Check them, and remove strengths you won't use.</p>
+    <p><strong>Build a taper:</strong> optional. Suggests steps from the products entered: the chapter 46 SSRI taper, the ESE/Endocrine Society 2024 steroid taper, a percentage of the current dose, or the same amount each time. Clinical guidance and sources are at the bottom of the page.</p>
     <p><strong>Dosing:</strong> the same dose a number of times a day, or different doses at set times of day. Doses are always entered in mg and are checked against the product chosen.</p>
     <p>Please ensure accurate input of medication strengths and dosages to generate a precise tapering plan. Remember, this calculator is a guide only.</p>
   </div>
@@ -45,6 +47,7 @@
         <div class="input-group"><label for="genMethod">Method:</label>
           <select id="genMethod" class="tc-select">
             <option value="ssri">SSRI taper (chapter 46, Table 46-1)</option>
+            <option value="steroid">Prednisone or prednisolone after long-term use (ESE/Endocrine Society 2024)</option>
             <option value="percentage">Percentage of the current dose (hyperbolic)</option>
             <option value="linear">Same amount each time (linear)</option>
           </select></div>
@@ -54,6 +57,12 @@
         <div class="input-group tc-gen-ssri"><label for="genLinearStep">Reduce by (mg) until the minimum dose:</label><input type="number" id="genLinearStep" inputmode="decimal" min="0" step="any"></div>
         <div class="input-group tc-gen-ssri"><label for="genLinearEvery">Days at each dose until then:</label><input type="number" id="genLinearEvery" inputmode="numeric" min="1" step="1" value="28"></div>
         <div class="input-group tc-gen-ssri"><label for="genTailEvery">Days at each later tapering dose:</label><input type="number" id="genTailEvery" inputmode="numeric" min="1" step="1" value="28"></div>
+        <div class="input-group tc-gen-steroid"><label for="genStepAbove40">Above 40 mg, reduce by:</label>
+          <select id="genStepAbove40" class="tc-select"><option value="5">5 mg a week</option><option value="10" selected>10 mg a week</option></select></div>
+        <div class="input-group tc-gen-steroid"><label for="genEvery10to20">From 20 to 10 mg (2.5 mg steps), days at each dose:</label><input type="number" id="genEvery10to20" inputmode="numeric" min="7" max="28" step="1" value="14"></div>
+        <div class="input-group tc-gen-steroid"><label for="genEvery5to10">From 10 to 5 mg (1 mg steps), days at each dose:</label><input type="number" id="genEvery5to10" inputmode="numeric" min="7" max="28" step="1" value="14"></div>
+        <div class="input-group tc-gen-steroid"><label for="genBelow5">At 5 mg:</label>
+          <select id="genBelow5" class="tc-select"><option value="continue">Carry on: 1 mg less every 4 weeks, then stop</option><option value="hold">Hold at 5 mg (assess, or check a morning cortisol)</option></select></div>
         <div class="input-group tc-gen-linear"><label for="genStep">Reduce by (mg) each time:</label><input type="number" id="genStep" inputmode="decimal" min="0" step="any"></div>
         <div class="input-group tc-gen-linear"><label for="genEnd">Last dose before stopping (mg):</label><input type="number" id="genEnd" inputmode="decimal" min="0" step="any"></div>
         <div class="input-group tc-gen-percentage"><label for="genPercent">Reduce by (% of the current dose):</label><input type="number" id="genPercent" inputmode="decimal" min="0" max="99" step="any" value="10"></div>
@@ -109,9 +118,52 @@
     <button type="button" id="downloadPDFButton">Download Schedule as PDF</button>
   </div>
 
+  <details id="guidance" class="tc-guidance">
+    <summary>Clinical guidance and sources</summary>
+    <p class="tc-hint">A summary for prescribers of the sources below. It does not replace them or clinical judgement; check the full guidance for the person in front of you.</p>
+
+    <details id="guideAntidepressant" class="tc-guide">
+      <summary>Antidepressants: withdrawal or relapse, and what to do</summary>
+      <ul>
+        <li><strong>Two stages (chapter 46).</strong> First reduce linearly to the minimum effective dose (the first dose in Table 46-1; about 80% serotonin transporter occupancy). Here the main risk is relapse, not withdrawal; reducing every 2 to 4 weeks suits most people, longer for those with past withdrawal problems or long treatment. Then take the first tapering dose for a month and reassess, and go on down the table's doses: at least 2 weeks a step, about 4 weeks on average. The last steps usually need a liquid or a compounding pharmacy.</li>
+        <li><strong>Check symptoms at baseline (chapter 46)</strong>, before the first tapering dose, so later symptoms can be compared.</li>
+        <li><strong>Withdrawal or relapse? Look at the timing (chapter 46).</strong> Withdrawal symptoms start within days of a missed dose or a reduction, peak within a week, and improve quickly when the dose goes back up. A new depressive episode comes on gradually, usually weeks after the taper, and improves slowly once treatment restarts. Anxiety, insomnia and low mood can be either.</li>
+        <li><strong>If withdrawal symptoms appear:</strong> pause, or go back to the last dose that was comfortable and let things settle; then carry on with smaller reductions rather than just longer gaps (chapter 46; NHS Specialist Pharmacy Service). Don't treat withdrawal with another medicine that causes dependence or withdrawal (SPS).</li>
+        <li><strong>Switching rather than stopping (chapter 46).</strong> While someone stays on another SSRI or SNRI, withdrawal problems are rare, but taper the one being stopped over 4 to 8 weeks.</li>
+        <li><strong>Venlafaxine</strong> is not in Table 46-1. Use "Percentage of the current dose" in "Build a taper"; the modified-release capsules can't be split, so doses below 37.5 mg need a compounded product.</li>
+      </ul>
+    </details>
+
+    <details id="guideSteroid" class="tc-guide">
+      <summary>Steroids: adrenal insufficiency and sick days</summary>
+      <p class="tc-hint">From the ESE/Endocrine Society 2024 guideline on glucocorticoid-induced adrenal insufficiency (recommendation numbers in brackets). Prednisone and prednisolone are dosed the same.</p>
+      <ul>
+        <li><strong>Who needs a taper.</strong> Adrenal suppression is a risk after more than 3 to 4 weeks above the physiological dose (4 to 6 mg prednisone a day). After a shorter course, whatever the dose, stopping without a taper is suggested (R 2.1). Taper only once the underlying condition is controlled (R 2.2).</li>
+        <li><strong>Rate (Table 4).</strong> Above 40 mg: 5 to 10 mg less every week. 20 to 40 mg: 5 mg less every week. 10 to 20 mg: 2.5 mg less every 1 to 4 weeks. 5 to 10 mg: 1 mg less every 1 to 4 weeks. At 5 mg: 1 mg less every 4 weeks if there are no symptoms of adrenal insufficiency (or after a test showing recovery).</li>
+        <li><strong>Glucocorticoid withdrawal syndrome</strong> (malaise, fatigue, nausea, muscle and joint pain, poor sleep, mood change) is common, usually below about 15 mg a day, while the dose is still above physiological. If it is severe, go back for a while to the last dose that was tolerated and lengthen the taper (R 2.3). It overlaps with adrenal insufficiency and with a flare of the underlying condition; adrenal insufficiency becomes the concern from about 5 to 7.5 mg.</li>
+        <li><strong>At the physiological dose (4 to 6 mg)</strong>, either keep tapering gradually while watching for adrenal insufficiency, or check a morning cortisol (R 2.6): 8 to 9 am, at least 24 hours after the last dose. Above 300 nmol/L suggests recovery and the steroid can be stopped; 150 to 300 nmol/L, stay on the physiological dose and repeat in weeks to months; below 150 nmol/L, stay on it and repeat in a few months (R 2.7). Know your laboratory's assay. No recovery after a year on a physiological dose, or any adrenal crisis: refer to endocrinology (R 2.11).</li>
+        <li><strong>Sick-day rules (R 3.1, Table 8)</strong>, during the taper and after stopping until recovery is shown. Minor illness (fever, needing antibiotics or bed rest) or minor surgery: if on less than 10 mg prednisone a day, take 10 mg a day (in one or two doses) for 2 to 5 days until well; if already stopped, hydrocortisone 40 mg a day (20 mg on rising, 10 mg at midday, 10 mg at 5 pm). Persistent vomiting or diarrhoea: hydrocortisone 100 mg IM (repeat after 6 hours if needed), and hospital if it doesn't settle or blood pressure falls; illness needing admission or IV antibiotics: hydrocortisone 100 mg IV or IM, then 200 mg over 24 hours. Low blood pressure or collapse with vomiting, severe fatigue or confusion may be an adrenal crisis: give parenteral hydrocortisone and fluids without waiting for tests (R 3.2).</li>
+        <li><strong>Tell the person</strong> about withdrawal symptoms, adrenal insufficiency and sick-day rules, and give them a steroid emergency card (R 1.2, R 1.3). Inhaled, topical, nasal or joint-injected steroids add to the risk, as do strong CYP3A4 inhibitors such as ritonavir, clarithromycin or itraconazole (R 2.9). Once dexamethasone or betamethasone is no longer needed, switch to prednisone or hydrocortisone to taper (R 2.5).</li>
+      </ul>
+    </details>
+
+    <details id="guideSources" class="tc-guide">
+      <summary>Sources, versions and dates</summary>
+      <ul>
+        <li>Aiken C. <em>Difficult to Treat Depression: A Carlat Guide</em>, 1st edition (Carlat Publishing, 2026), chapter 46 "Deprescribing extra antidepressants" and Table 46-1. The SSRI taper and its doses.</li>
+        <li>Horowitz MA, Taylor D. Tapering of SSRI treatment to mitigate withdrawal symptoms. <em>Lancet Psychiatry</em> 2019;6:538-546. The basis for hyperbolic tapering; this calculator's doses come from Table 46-1, not directly from this paper.</li>
+        <li>Horowitz MA, Taylor DM. <em>The Maudsley Deprescribing Guidelines</em> (Wiley, 2024). Background for the percentage method.</li>
+        <li>NHS Specialist Pharmacy Service. Implementing a process to deprescribe an antidepressant (read 15 Dec 2026). Pausing or going back a step.</li>
+        <li>Beuschlein F, Else T, Bancos I, et al. ESE/Endocrine Society joint clinical practice guideline: diagnosis and therapy of glucocorticoid-induced adrenal insufficiency. <em>Eur J Endocrinol</em> 2024;190(5):G25; <em>J Clin Endocrinol Metab</em> 2024, doi:10.1210/clinem/dgae250 (read in full 15 Dec 2026). Steroid taper, testing and sick-day rules.</li>
+        <li>NZ product presets: Medsafe data sheets (read 12 and 15 Dec 2026). Strengths and splitting only; check the product dispensed.</li>
+      </ul>
+      <p class="tc-hint">An independent tool, not affiliated with or endorsed by Carlat Publishing, the European Society of Endocrinology, the Endocrine Society, the NHS or Medsafe. It suggests; the prescriber decides and can change every step.</p>
+    </details>
+  </details>
+
   <div id="calc_source">
     <p>Calculator written by Dr Jeremy Steinberg, GP, Auckland, <a href="https://www.jackofallorgans.com/contact" target="_top">contact</a> for suggestions.</p>
-    <p>Medication Tapering Calculator v1.5, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
+    <p>Medication Tapering Calculator v1.6, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
   </div>
 </div>
 
@@ -180,10 +232,10 @@
 </template>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="taper-engine.js?v=1.5"></script>
-<script src="products.js?v=1.5"></script>
-<script src="generators.js?v=1.5"></script>
-<script src="app.js?v=1.5"></script>
-<script src="frame-height.js?v=1.5"></script>
+<script src="taper-engine.js?v=1.6"></script>
+<script src="products.js?v=1.6"></script>
+<script src="generators.js?v=1.6"></script>
+<script src="app.js?v=1.6"></script>
+<script src="frame-height.js?v=1.6"></script>
 </body>
 </html>

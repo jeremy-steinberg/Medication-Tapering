@@ -1,4 +1,4 @@
-/* Medication Tapering Calculator v1.5. Every rule is scoped to #taperingCalculator except the page
+/* Medication Tapering Calculator v1.6. Every rule is scoped to #taperingCalculator except the page
    reset, which only affects this document (the calculator runs in its own iframe on the site).
    Do not size anything with vh or a percentage of the viewport: inside the iframe the viewport is
    the frame, so the frame height would never settle (see frame-height.js). */
@@ -223,12 +223,13 @@ body { padding: 4px; } /* room for the container's shadow */
   display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); column-gap: 10px;
 }
 #taperingCalculator .tc-builder-fields .input-group { margin-bottom: 0; }
-#taperingCalculator .tc-builder-fields[data-method="ssri"] .tc-gen-linear:not(.tc-gen-ssri),
-#taperingCalculator .tc-builder-fields[data-method="ssri"] .tc-gen-percentage:not(.tc-gen-ssri),
-#taperingCalculator .tc-builder-fields[data-method="linear"] .tc-gen-ssri:not(.tc-gen-linear),
-#taperingCalculator .tc-builder-fields[data-method="linear"] .tc-gen-percentage:not(.tc-gen-linear),
-#taperingCalculator .tc-builder-fields[data-method="percentage"] .tc-gen-ssri:not(.tc-gen-percentage),
-#taperingCalculator .tc-builder-fields[data-method="percentage"] .tc-gen-linear:not(.tc-gen-percentage) { display: none; }
+/* Each field shows only for the methods named in its classes (tc-gen-<method>). */
+#taperingCalculator .tc-builder-fields:not([data-method="ssri"]) .tc-gen-ssri,
+#taperingCalculator .tc-builder-fields:not([data-method="linear"]) .tc-gen-linear,
+#taperingCalculator .tc-builder-fields:not([data-method="percentage"]) .tc-gen-percentage,
+#taperingCalculator .tc-builder-fields:not([data-method="steroid"]) .tc-gen-steroid { display: none; }
+#taperingCalculator .tc-builder-fields[data-method="linear"] .tc-gen-linear,
+#taperingCalculator .tc-builder-fields[data-method="percentage"] .tc-gen-percentage { display: block; }
 #taperingCalculator .tc-check label { font-weight: normal; display: flex; gap: 8px; align-items: flex-start; }
 #taperingCalculator .tc-check input { margin-top: 5px; flex: none; }
 #taperingCalculator .tc-gen-table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0 12px; background: #fff; }
@@ -238,6 +239,17 @@ body { padding: 4px; } /* room for the container's shadow */
 #taperingCalculator .tc-gen-table td:nth-child(1),
 #taperingCalculator .tc-gen-table td:nth-child(2),
 #taperingCalculator .tc-gen-table td:nth-child(4) { white-space: nowrap; }
+
+/* Clinical guidance */
+#taperingCalculator .tc-guidance {
+  background: #fff; padding: 14px 20px; border-radius: 5px; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1); margin-bottom: 10px;
+}
+#taperingCalculator .tc-guidance > summary { font-weight: bold; font-size: 1.2em; cursor: pointer; color: #333; }
+#taperingCalculator .tc-guidance[open] > summary { margin-bottom: 8px; }
+#taperingCalculator .tc-guide { border-top: 1px solid #e3e3e3; padding: 8px 0; }
+#taperingCalculator .tc-guide > summary { font-weight: bold; cursor: pointer; color: #0a58ca; }
+#taperingCalculator .tc-guide ul { margin: 8px 0 4px; padding-left: 20px; font-size: 15px; }
+#taperingCalculator .tc-guide li + li { margin-top: 6px; }
 
 #taperingCalculator #totalTablets,
 #taperingCalculator #totalDuration { font-weight: bold; }

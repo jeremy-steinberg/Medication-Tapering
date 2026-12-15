@@ -353,6 +353,32 @@
     expectEq(doses(off), [150, 112.5, 75, 37.5], "without a compounded product it stops at 37.5 mg");
   });
 
+  const steroidOpts = (start, extra) => ({ products: pred, start, stepAbove40: 10, every10to20: 14, every5to10: 14, below5: "continue", ...extra });
+  test("Steroid (ESE/ES 2024 Table 4): prednisone 60 mg to stop with 1, 2.5, 5 and 20 mg tablets", () => {
+    const r = G.steroid(steroidOpts(60));
+    expectEq(doses(r), [60, 50, 40, 35, 30, 25, 20, 17.5, 15, 12.5, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], "doses");
+    expectEq(r.steps.map(s => s.duration), [7, 7, 7, 7, 7, 7, 14, 14, 14, 14, 14, 14, 14, 14, 14, 28, 28, 28, 28, 28], "weekly above 20 mg, chosen gaps to 5 mg, 4 weeks from 5 mg");
+    expectEq(E.validate(asPlan(pred, r)), [], "every step can be given with whole tablets");
+    ok(r.notes.some(n => /Table 4/.test(n) && /R 2\.1/.test(n)), "cites the guideline");
+  });
+  test("Steroid: 5 mg steps above 40 mg; band edges; hold at 5 mg", () => {
+    expectEq(doses(G.steroid(steroidOpts(50, { stepAbove40: 5 }))).slice(0, 4), [50, 45, 40, 35], "5 mg a week above 40");
+    expectEq(doses(G.steroid(steroidOpts(45))).slice(0, 3), [45, 40, 35], "never below 40 mg in the first band");
+    const h = G.steroid(steroidOpts(30, { below5: "hold", every10to20: 21, every5to10: 28 }));
+    expectEq(doses(h), [30, 25, 20, 17.5, 15, 12.5, 10, 9, 8, 7, 6, 5], "stops at 5 mg");
+    expectEq(h.steps.map(s => s.duration), [7, 7, 21, 21, 21, 21, 28, 28, 28, 28, 28, 28]);
+    ok(h.notes.some(n => /morning cortisol/.test(n) && /R 2\.6/.test(n)), "says what comes next");
+    expectEq(doses(G.steroid(steroidOpts(4))), [4, 3, 2, 1], "starting below 5 mg: 1 mg every 4 weeks");
+  });
+  test("Steroid: only 5 mg tablets: rounded steps, stops at 5 mg with a note", () => {
+    const products = [tab(5, 1, "f")];
+    const r = G.steroid({ ...steroidOpts(30), products });
+    expectEq(doses(r), [30, 25, 20, 15, 10, 5]);
+    ok(falling(r) && E.validate(asPlan(products, r)).length === 0, "falling and deliverable");
+    ok(r.notes.some(n => /No dose below 5 mg/.test(n)), "dead end explained");
+    ok(/days at each dose from 20 to 10 mg/.test(G.steroid({ ...steroidOpts(30), every10to20: NaN }).error), "missing setting named");
+  });
+
   test("SSRI: Table 46-1 liquid volumes are reproduced (0.1 mL measuring)", () => {
     for (const drug of ["citalopram", "escitalopram", "fluoxetine", "paroxetine"]) {
       const t = G.TABLE_46_1[drug];

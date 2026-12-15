@@ -364,6 +364,29 @@
     ok(/^Take 1 × 150 mg capsule \(150 mg, Venlafaxine XR\)|^Take 1 capsule \(150 mg\)/.test(out().sig), "sig starts at 150 mg");
   });
 
+  await test("Steroid taper: prednisone preset picks the ESE/ES method and opens the steroid guidance", () => {
+    ok(!$("#guidance").open, "guidance closed when the page opens");
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    eq($("#genMethod").value, "steroid", "method");
+    ok($("#guidance").open && $("#guideSteroid").open && !$("#guideAntidepressant").open, "steroid guidance opened");
+    $("#builder").open = true;
+    ok($("#genBelow5").offsetParent !== null && $("#genStep").offsetParent === null && $("#genDrug").offsetParent === null, "steroid fields only");
+    type($("#genStart"), 40); click("#genPreviewButton"); click("#genApplyButton");
+    ok($("#formMessages").hidden, "no problems");
+    eq(steps().length, 18, "40 mg to 1 mg");
+    eq(out().duration, String(4 * 7 + 9 * 14 + 5 * 28), "duration");
+    ok(/^Take 2 × 20 mg tablets \(40 mg\) once a day for 7 days, then 7 × 5 mg tablets \(35 mg\)/.test(out().sig), "sig");
+  });
+
+  await test("Guidance: every section names its source; the SSRI method opens antidepressant guidance", () => {
+    choose($("#genMethod"), "ssri");
+    ok($("#guideAntidepressant").open, "opened by the method");
+    ok(/chapter 46/.test($("#guideAntidepressant").textContent) && /Specialist Pharmacy Service|SPS/.test($("#guideAntidepressant").textContent), "antidepressant sources");
+    eq(($("#guideSteroid").textContent.match(/R \d\.\d+/g) || []).length >= 10, true, "steroid points carry recommendation numbers");
+    ok(/doi:10\.1210\/clinem\/dgae250/.test($("#guideSources").textContent) && /1st edition/.test($("#guideSources").textContent), "editions and identifiers");
+    ok(/not affiliated with or endorsed by/.test($("#guideSources").textContent), "independent-tool notice");
+  });
+
   await test("Build a taper: problems are shown in the builder", () => {
     choose($("#genMethod"), "linear");
     type($("#genStart"), 40); type($("#genStep"), 5); type($("#genEvery"), 5); type($("#genEnd"), 5);
@@ -387,8 +410,8 @@
     const d = new Date();
     const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     eq($("#startDatePicker").value, iso, "start date");
-    ok(/\(v1\.5\)/.test(D.title), "title version");
-    ok(/v1\.5, revised/.test($("#calc_source").textContent), "footer version");
+    ok(/\(v1\.6\)/.test(D.title), "title version");
+    ok(/v1\.6, revised/.test($("#calc_source").textContent), "footer version");
   });
 
   const failed = results.filter(r => !r.ok);

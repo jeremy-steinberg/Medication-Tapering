@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.5: calculation engine.
+// Medication Tapering Calculator v1.6: calculation engine.
 // Pure functions only: no DOM, no network, no storage. app.js reads the form, calls these and
 // shows the results; tests/test.html checks them directly.
 //

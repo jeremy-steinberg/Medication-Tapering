@@ -8,12 +8,12 @@ Update this file at the end of **every** iteration: the status block, the phase 
 
 | | |
 |---|---|
-| **Current repo version** | **v1.5** (15 Dec 2026): v1.4 plus "Build a taper" (generators), generic product names, venlafaxine preset. v1.0 is in `archive/Tapering - Triple (v1.0)/`. |
+| **Current repo version** | **v1.6** (15 Dec 2026): v1.5 plus the ESE/ES 2024 steroid taper and the clinical guidance and sources section. v1.0 is in `archive/Tapering - Triple (v1.0)/`. |
 | **Live version** | `Tapering - Triple`, confirmed from the dashboard download on 15 Dec 2026: same JavaScript, older CSS (no footer styles), `index.html` without the local asset lines. Snapshot in `archive/live-server-2026-12-15/`. |
 | **Plugin folder / shortcode** | `tapering-calculator` / `[tapering_calculator]` (legacy built-in entry; no `calculator.json`) |
-| **Current phase** | Phase 4 done (v1.5 built, tested, packaged; **not yet uploaded**; v1.4 was handed over for upload). Phase 5 (clinical content) next. |
+| **Current phase** | Phase 5 done (v1.6 built, tested, packaged; **not yet uploaded**). Phase 6 (outputs: clinical note, printable handout replacing jsPDF) next. PR #1 merged (to v1.2); PR #2 holds v1.3 onwards. |
 | **Last updated** | 15 Dec 2026 |
-| **Package** | `tapering-calculator-v1.5.zip` in the project files (from `dist/`, which git ignores). 29390 bytes, 10 files, SHA-256 `53b2e78bbe577d07828bb69658eb912efcb917d1c4e2098b1c21cad6cb27131b`. Built with the skill's `make-zip.ps1`, no warnings. |
+| **Package** | `tapering-calculator-v1.6.zip` in the project files (from `dist/`, which git ignores; on Jeremy's PC `dist\` holds the zip and a copy of this log as `COMPLETION-REPORT.md`). 34370 bytes, 10 files, SHA-256 `8a6534fad7b6cb6bafe9ce8235f6b086e7b22f9101168fd72a02507357801ed9`. Built with the skill's `make-zip.ps1`, no warnings. |
 
 ## Phase checklist
 
@@ -55,10 +55,11 @@ Split into 3a (v1.3) and 3b (v1.4).
 - [x] Preview before accepting; result replaces the steps and stays editable
 - [x] Jeremy's requests during the phase: product names show the strength (prednisone bug); presets use generic names, no brands; venlafaxine preset
 
-### Phase 5: Clinical content (v1.9)
-- [ ] Withdrawal vs relapse guidance; hold or go back advice
-- [ ] Steroid adrenal insufficiency warning and sick-day rules (2024 ESE/ES guideline, read in full)
-- [ ] Sources panel with editions and dates; independent-tool notice; privacy line; versioned footer
+### Phase 5: Clinical content (v1.6)
+- [x] Withdrawal vs relapse guidance; pause or go back advice (chapter 46; NHS SPS)
+- [x] Steroid adrenal insufficiency, withdrawal syndrome, morning cortisol and sick-day rules (2024 ESE/ES guideline, read in full from PMC11180513)
+- [x] Steroid taper method in "Build a taper" from the guideline's Table 4
+- [x] Sources panel with editions and dates; independent-tool notice; privacy line and versioned footer (footer since v1.1)
 
 ### Phase 6: Outputs (v2.0)
 - [ ] Clinical note to copy
@@ -87,6 +88,7 @@ Add one row per iteration, newest last. Say what changed, what was verified, and
 | 5 | 15 Dec 2026 | **v1.3** | **Phase 3a.** Engine rewritten around a plan `{ style, products, steps }`. Products: tablet (strength, split whole/halves/quarters per product), capsule (whole only), liquid (mg/mL, measured to 0.05, 0.1, 0.2, 0.5 or 1 mL; default 0.1), other (compounded, printed in mg "as labelled", not checked, with a warning). Optional product name, shown in totals. Steps pick a product (the choice appears once there are two products; a new step takes the previous step's product). Dosing style replaces the calculator type; each step keeps both per-day and time-of-day fields so switching loses nothing. Liquids: sig in mL ("2.5 mL (5 mg)", or "2.5 mL of the 2 mg/mL liquid" with several products), total mL rounded up, warning below 0.2 mL. Totals follow the order of the products list (v1.2 sorted by strength). Steps are numbered on screen. | Engine tests 40/40, page tests 21/21 (Chromium). Reference cases A–F give v1.2's results (C's totals now in product order). Mock WordPress page at 1280 and 375 px: height follows, no console errors; real jsPDF download works. `make-zip.ps1`: no warnings. |
 | 6 | 15 Dec 2026 | **v1.4** | **Phase 3b.** `products.js`: optional NZ presets for prednisone (Apo-Prednisone 1, 2.5, 5, 20 mg; whole tablets, because the data sheet says the 20 mg score line is "not to divide into equal doses" and the others have none), prednisolone oral liquid 5 mg/mL (Redipred), citalopram (Celapram 20 mg, halves), escitalopram (Ipca 10 and 20 mg funded, 5 mg not funded; whole, as equal halves are not stated), fluoxetine (capsule whole; Fluox dispersible halves, funded by endorsement), paroxetine (Loxamine 20 mg, halves), sertraline (Setrona 100 mg whole, 50 mg halves). A preset replaces the blank starting product and shows its note and source while its products are in the list. When the products in use have different names, the sig names them ("½ of a 20 mg tablet (10 mg, Fluox dispersible)"). Fluvoxamine (in Table 46-1) has no preset: no verified NZ product data. | Engine tests 43/43, page tests 24/24. Apo-Prednisone and Redipred data sheets read on Medsafe 15 Dec 2026; antidepressant data taken from the switch planner (data sheets read 12 Dec 2026, Pharmac Dec 2026). Mock WordPress page: height follows at 1280 and 375 px, no console errors. `make-zip.ps1`: no warnings. |
 | 7 | 15 Dec 2026 | **v1.5** | **Phase 4.** `generators.js`: "Build a taper" panel under Products with three methods. *SSRI (chapter 46)*: linear reductions (table's usual step, editable) to the minimum dose, then Table 46-1's tapering doses, one month at the first, then a chosen number of days each; liquids round to their measuring step; doses no product can give are marked and an "Other" product (liquid or compounded from a pharmacy) is added. *Percentage*: each cut a percentage of the current dose, nearest deliverable dose, notes on cuts larger than asked and dead ends; optionally carries on below the smallest product dose with a compounded product. *Linear*: fixed mg every N days. Tablets preferred over liquid when within 10% above the target. Preview table (amount per product) and notes with evidence text; "Replace the taper schedule" sets once-a-day steps and calculates. Choosing an SSRI preset sets the medicine; venlafaxine switches to percentage. Also, from Jeremy: product names always show strength and form ("20 mg tablet, Prednisone"), fixing indistinguishable prednisone strengths; presets renamed generically (no brands, no funding claims) with a "check the product dispensed" note; venlafaxine XR preset (37.5/75/150 mg capsules, whole). | Engine tests 56/56, page tests 29/29. Mock WordPress page at 1280 and 375 px: height follows, no console errors. Builder screenshot checked at 375 px. `make-zip.ps1`: no warnings. |
+| 8 | 15 Dec 2026 | **v1.6** | **Phase 5.** Read the ESE/Endocrine Society 2024 guideline in full (PubMed Central PMC11180513). "Build a taper" gains *Prednisone or prednisolone after long-term use*: Table 4 bands (above 40 mg 5 or 10 mg a week; 20 to 40 mg 5 mg a week; 10 to 20 mg 2.5 mg every 7 to 28 days; 5 to 10 mg 1 mg every 7 to 28 days; from 5 mg 1 mg every 4 weeks to stop, or hold at 5 mg with the R 2.6/2.7 next steps). New "Clinical guidance and sources" section (closed by default; choosing a medicine or method opens the matching part): antidepressants (two-stage taper, baseline symptoms, withdrawal vs relapse by timing, pause or go back then smaller steps, switching, venlafaxine) from chapter 46 and NHS SPS; steroids (who needs a taper, Table 4, withdrawal syndrome, morning cortisol cut-offs, sick-day rules from Table 8, adrenal crisis, patient education and emergency card, other steroid routes and CYP3A4 inhibitors, long-acting steroids) with recommendation numbers; sources with editions, dates and DOI; independent-tool notice. More Info mentions Build a taper and the guidance. | Engine tests 59/59, page tests 31/31. Mock WordPress page at 1280 and 375 px: height follows, no console errors. Guidance and steroid builder screenshots checked at 375 px. `make-zip.ps1`: no warnings. |
 
 ## Decisions on record
 
@@ -100,21 +102,25 @@ Add one row per iteration, newest last. Say what changed, what was verified, and
 | D6 | Table 46-1 vs primary sources | Derive from primary sources, cross-check Table 46-1, cite both | Jeremy, 15 Dec 2026 |
 | D7 | Medsafe WAND notification | Not notified as a medical device (fact recorded) | Jeremy, 15 Dec 2026 |
 
-## Verification (current, v1.5)
+## Verification (current, v1.6)
 
-- **Engine tests** (`tests/test.html`): 56/56 pass. New in v1.5: product names keep the strength; presets carry no brand names; linear, percentage and SSRI generators (deliverable doses, never rising, Table 46-1 liquid volumes reproduced for citalopram, escitalopram, fluoxetine and paroxetine at 0.1 mL; sertraline at 0.05 mL within half a step; doses no product can give go to an "other" product; venlafaxine capsules then compounded below 37.5 mg).
+- **Engine tests** (`tests/test.html`): 59/59 pass. New in v1.6: steroid taper 60 mg to stop with the prednisone preset (doses, durations, deliverable), 5 mg steps above 40, band edges, hold at 5 mg, starting below 5 mg, 5 mg tablets only (rounded, dead end explained), missing setting named.
+- v1.5 (56 tests): product names keep the strength; presets carry no brand names; linear, percentage and SSRI generators (deliverable doses, never rising, Table 46-1 liquid volumes reproduced for citalopram, escitalopram, fluoxetine and paroxetine at 0.1 mL; sertraline at 0.05 mL within half a step; doses no product can give go to an "other" product; venlafaxine capsules then compounded below 37.5 mg).
 - Earlier (v1.4): 43/43. As v1.3, plus the presets: every preset product is valid and sourced, splitting matches the data sheets, a prednisone 40 → 3 mg taper works with whole tablets and half a 5 mg tablet is refused, and a shared product name is not repeated in the sig.
-- **Page tests** (`tests/app-test.html`): 29/29 pass. New in v1.5: prednisone strengths can be told apart in the step list; build, preview and replace for the SSRI, percentage and venlafaxine cases; a changed setting hides an old preview; problems shown in the builder.
+- **Page tests** (`tests/app-test.html`): 31/31 pass. New in v1.6: the prednisone preset picks the steroid method and opens the steroid guidance (closed on page load); build 40 mg to 1 mg (18 steps, 266 days); each guidance section names its sources, steroid points carry recommendation numbers, editions and DOI listed, independent-tool notice.
+- v1.5 (29 tests): prednisone strengths can be told apart in the step list; build, preview and replace for the SSRI, percentage and venlafaxine cases; a changed setting hides an old preview; problems shown in the builder.
 - Earlier (v1.4): 24/24. As v1.3, plus: a preset replaces the blank starting product and the step follows it; notes and sources show and go with their products; the fluoxetine preset gives capsules for 20 mg and half dispersible tablets for 10 mg, named in the sig.
 - **Mock WordPress page**: height handshake at 1280 and 375 px; no console errors; real jsPDF download.
 - **Package**: `make-zip.ps1` reports no warnings.
 
 **Not verified:** Pharmac funding for prednisone and prednisolone; the real theme, iOS Safari, a real upload. Tests run in the cloud session (Chromium), not yet on Jeremy's PC.
 
-**Known limitations:** generators make once-a-day steps with one product per step (e.g. 112.5 mg venlafaxine is 3 × 37.5 mg, not 75 + 37.5); venlafaxine is not in Table 46-1, so it uses the percentage method; sertraline liquid at 0.05 mL gives 1.25/0.45 mL where the table rounds to 1.3/0.5 mL (closer to the mg doses); no fluvoxamine preset; no SSRI oral liquids on file (use "Other"); jsPDF still loads from cdnjs and the PDF has one row per day (Phase 6); steps are tall on a phone (Phase 7).
+**Known limitations:** generators make once-a-day steps with one product per step (e.g. 112.5 mg venlafaxine is 3 × 37.5 mg, not 75 + 37.5; in the steroid taper 17.5 mg is 7 × 2.5 mg and 9 mg is 9 × 1 mg tablets, where a prescriber would write 5 mg + 4 × 1 mg). Combining strengths in one dose needs an engine change (proposed for Phase 6 or 7); venlafaxine is not in Table 46-1, so it uses the percentage method; sertraline liquid at 0.05 mL gives 1.25/0.45 mL where the table rounds to 1.3/0.5 mL (closer to the mg doses); no fluvoxamine preset; no SSRI oral liquids on file (use "Other"); jsPDF still loads from cdnjs and the PDF has one row per day (Phase 6); steps are tall on a phone (Phase 7).
 
 ## Open items for Jeremy
 
-1. **Optional: upload v1.5** (`tapering-calculator-v1.5.zip`; replaces v1.4). Dashboard → Calculators → Installed calculators → choose the zip → under **This zip is for** pick **Update** for the tapering calculator → Upload → clear the page and CDN cache. Check the /tapering/ page; **Versions → Restore** undoes it. The form has changed: "Calculator Type" is replaced by Products and Dosing.
-2. **Venlafaxine preset** is modified-release capsules 37.5, 75 and 150 mg, whole. Say if you want a different default method or settings for it.
-3. **Prednisone presets are whole tablets** because the Apo-Prednisone data sheet doesn't support halving. Prescribers can switch a row to halves. Say if you want a different default.
+1. **Optional: upload v1.6** (`tapering-calculator-v1.6.zip`; replaces v1.4 or v1.5). Dashboard → Calculators → Installed calculators → choose the zip → under **This zip is for** pick **Update** for the tapering calculator → Upload → clear the page and CDN cache. Check the /tapering/ page; **Versions → Restore** undoes it. The form has changed: "Calculator Type" is replaced by Products and Dosing.
+2. **Review the clinical guidance text** (bottom of the page), especially the steroid sick-day rules, which follow the ESE/ES 2024 guideline rather than an NZ source.
+3. **Combining strengths in one dose** (e.g. 9 mg = 5 mg + 4 × 1 mg): worth adding? It is an engine change.
+4. **Venlafaxine preset** is modified-release capsules 37.5, 75 and 150 mg, whole. Say if you want a different default method or settings for it.
+5. **Prednisone presets are whole tablets** because the Apo-Prednisone data sheet doesn't support halving. Prescribers can switch a row to halves. Say if you want a different default.

@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.5: page logic (products, steps, results, PDF).
+// Medication Tapering Calculator v1.6: page logic (products, steps, results, PDF).
 // Calculations are in taper-engine.js. Nothing entered leaves the browser.
 (function () {
   "use strict";
@@ -135,6 +135,8 @@
     refreshProducts();
     if (G && G.TABLE_46_1[preset.id]) { $("#genMethod").value = "ssri"; showMethod(); $("#genDrug").value = preset.id; showDrug(); }
     else if (preset.id === "venlafaxine") { $("#genMethod").value = "percentage"; showMethod(); }
+    else if (preset.id === "prednisone" || preset.id === "prednisolone-liquid") { $("#genMethod").value = "steroid"; showMethod(); }
+    openGuidance(preset.id);
   }
 
   // values: { type, strength, split, concentration, measure, label } (any may be left out).
@@ -203,7 +205,8 @@
   const EVIDENCE = {
     ssri: "Aiken, Difficult to Treat Depression (Carlat), chapter 46: linear reductions to the minimum effective dose, where relapse is the main risk, then hyperbolic steps from Table 46-1 (based on serotonin transporter occupancy, after Horowitz and Taylor, Lancet Psychiatry 2019) for withdrawal. One month at the first tapering dose, then at least 2 weeks at each dose; if withdrawal symptoms appear, go back to the last comfortable dose and use smaller steps.",
     percentage: "Hyperbolic taper: each cut is a percentage of the current dose, so the steps get smaller as the dose falls (Horowitz and Taylor, Lancet Psychiatry 2019; Maudsley Deprescribing Guidelines 2024). For antidepressants, around 10% of the current dose every 2 to 4 weeks is a common starting point, adjusted to how the person feels.",
-    linear: "The same reduction each time, as in many short courses such as a prednisone wean. Check the guidance for the medicine about the rate, particularly near the end of the taper."
+    linear: "The same reduction each time. Check the guidance for the medicine about the rate, particularly near the end of the taper.",
+    steroid: "ESE/Endocrine Society 2024 guideline on glucocorticoid-induced adrenal insufficiency, Table 4: faster, larger cuts at high doses, slower and smaller as the dose nears the physiological range (4 to 6 mg prednisone), where adrenal insufficiency becomes possible. Taper only once the underlying condition is controlled; after less than 3 to 4 weeks of treatment no taper is needed. Prednisone and prednisolone are dosed the same. See \"Steroids: adrenal insufficiency and sick days\" below."
   };
 
   function showMethod() {
@@ -238,6 +241,10 @@
     if (method === "percentage") {
       return { method, products, start: genNum("#genStart"), percent: genNum("#genPercent"), every: genNum("#genEvery"), stopBelow: genNum("#genStopBelow"), allowOther: $("#genAllowOther").checked };
     }
+    if (method === "steroid") {
+      return { method, products, start: genNum("#genStart"), stepAbove40: genNum("#genStepAbove40"), every10to20: genNum("#genEvery10to20"),
+        every5to10: genNum("#genEvery5to10"), below5: $("#genBelow5").value };
+    }
     return { method, products, start: genNum("#genStart"), step: genNum("#genStep"), every: genNum("#genEvery"), end: genNum("#genEnd") };
   }
 
@@ -253,7 +260,7 @@
       return;
     }
     const o = buildOptions(plan.products);
-    const days = [o.every, o.linearEvery, o.tailEvery].filter(x => x !== undefined);
+    const days = [o.every, o.linearEvery, o.tailEvery, o.every10to20, o.every5to10].filter(x => x !== undefined);
     let result;
     if (days.some(d => Number.isFinite(d) && (d < 1 || !Number.isInteger(d)))) result = { error: "Enter whole days (1 or more)." };
     else result = G[o.method](o);
@@ -311,6 +318,16 @@
     hidePreview();
     calculate();
     $("#taperScheduleDiv").scrollIntoView({ block: "start" });
+  }
+
+  // ---- Clinical guidance ----
+
+  // Opens the guidance that fits the medicine just chosen (and the panel around it).
+  function openGuidance(presetId) {
+    const id = /pred/.test(presetId) ? "#guideSteroid" : presetId ? "#guideAntidepressant" : null;
+    if (!id) return;
+    $("#guidance").open = true;
+    $(id).open = true;
   }
 
   // ---- Messages beside the form (no alert pop-ups) ----
@@ -510,6 +527,11 @@
 
     for (const [id, t] of Object.entries(G.TABLE_46_1)) $("#genDrug").add(new Option(t.name, id));
     $("#genMethod").addEventListener("change", showMethod);
+    $("#genMethod").addEventListener("change", () => {
+      const m = $("#genMethod").value;
+      if (m === "steroid") openGuidance("prednisone");
+      else if (m === "ssri") openGuidance("ssri");
+    });
     $("#genDrug").addEventListener("change", showDrug);
     $("#genPreviewButton").addEventListener("click", previewTaper);
     $("#genApplyButton").addEventListener("click", applyTaper);
