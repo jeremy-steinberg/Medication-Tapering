@@ -60,6 +60,10 @@
   function product(n, fields) {
     while (products().length < n) click("#addProductButton");
     const el = products()[n - 1];
+    // v2.2: every product names its medicine (prednisone unless the test says otherwise).
+    const med = el.querySelector(".tc-medicine");
+    if (fields.medicine !== undefined) type(med, fields.medicine);
+    else if (!med.value) type(med, "Prednisone");
     if (fields.type) choose(el.querySelector(".tc-type"), fields.type);
     if (fields.strength !== undefined) type(el.querySelector(".tc-strength"), fields.strength);
     if (fields.split !== undefined) choose(el.querySelector(".tc-split"), fields.split);
@@ -103,7 +107,7 @@
     product(1, { strength: 5 });
     [[40,1,5],[30,1,5],[20,1,5],[10,1,5],[5,1,5]].forEach(s => addStd(...s));
     click("#calculateButton");
-    eq(out(), { total: "105 × 5 mg tablets", duration: "25", sig: "Take 8 tablets (40 mg) once a day for 5 days, then 6 tablets (30 mg) once a day for 5 days, then 4 tablets (20 mg) once a day for 5 days, then 2 tablets (10 mg) once a day for 5 days, then 1 tablet (5 mg) once a day for 5 days" }, "results");
+    eq(out(), { total: "105 × 5 mg tablets", duration: "25", sig: "Take 8 tablets (40 mg) once a day for 5 days, then 6 tablets (30 mg) once a day for 5 days, then 4 tablets (20 mg) once a day for 5 days, then 2 tablets (10 mg) once a day for 5 days, then 1 tablet (5 mg) once a day for 5 days, then stop" }, "results");
     ok($("#quantityNote").hidden && $("#formWarnings").hidden, "no note, no warnings");
     eq(W.__alerts, [], "no pop-ups");
   });
@@ -112,7 +116,7 @@
     product(1, { strength: 5 }); setStyle("times");
     addTD(7, [[10,"morning"],[5,"night"]]); addTD(7, [[5,"morning"],[2.5,"night"]]); addTD(7, [[2.5,"morning"]]);
     click("#calculateButton");
-    eq(out(), { total: "35 × 5 mg tablets", duration: "21", sig: "Take 2 tablets (10 mg) in the morning and 1 tablet (5 mg) at night for 7 days, then 1 tablet (5 mg) in the morning and ½ tablet (2.5 mg) at night for 7 days, then ½ tablet (2.5 mg) in the morning for 7 days" }, "results");
+    eq(out(), { total: "35 × 5 mg tablets", duration: "21", sig: "Take 2 tablets (10 mg) in the morning and 1 tablet (5 mg) at night for 7 days, then 1 tablet (5 mg) in the morning and ½ tablet (2.5 mg) at night for 7 days, then ½ tablet (2.5 mg) in the morning for 7 days, then stop" }, "results");
     eq($("#quantityNote").textContent, "This assumes the rest of a split tablet is kept for a later dose. If it is thrown away: 42 × 5 mg tablets.", "split-tablet note");
   });
 
@@ -122,7 +126,7 @@
     ok(visible(steps()[0].querySelector(".tc-product-select")), "product choice shown with several products");
     click("#calculateButton");
     eq(out().total, "14 × 20 mg tablets, 14 × 10 mg tablets, 14 × 5 mg tablets, 28 × 1 mg tablets", "total");
-    eq(out().sig, "Take 1 × 20 mg tablet (20 mg) once a day for 14 days, then 1 × 10 mg tablet (10 mg) once a day for 14 days, then 1 × 5 mg tablet (5 mg) once a day for 14 days, then 2 × 1 mg tablets (2 mg) once a day for 14 days", "sig");
+    eq(out().sig, "Take 1 × 20 mg tablet (20 mg) once a day for 14 days, then 1 × 10 mg tablet (10 mg) once a day for 14 days, then 1 × 5 mg tablet (5 mg) once a day for 14 days, then 2 × 1 mg tablets (2 mg) once a day for 14 days, then stop", "sig");
   });
 
   await test("Reference case D: refused, and earlier results cleared", () => {
@@ -142,7 +146,7 @@
     click(mid.querySelector(".tc-remove-step"));
     eq(steps().map(s => s.querySelector(".tc-step-name").textContent), ["Step 1", "Step 2"], "renumbered");
     click("#calculateButton");
-    eq(out(), { total: "42 × 5 mg tablets", duration: "14", sig: "Take 2 tablets (10 mg) twice a day for 7 days, then 1 tablet (5 mg) twice a day for 7 days" }, "results");
+    eq(out(), { total: "42 × 5 mg tablets", duration: "14", sig: "Take 2 tablets (10 mg) twice a day for 7 days, then 1 tablet (5 mg) twice a day for 7 days, then stop" }, "results");
   });
 
   await test("Tablets then a liquid: product per step, mL in the sig, small-volume warning", () => {
@@ -153,7 +157,7 @@
     addStd(10,1,28,1); const s2 = addStd(5,1,28,2); addStd(0.3,1,14);
     eq(steps()[2].querySelector(".tc-product-select").value, products()[1].dataset.id, "a new step uses the product of the step before");
     click("#calculateButton");
-    eq(out().sig, "Take 1 × 10 mg tablet (10 mg) once a day for 28 days, then 2.5 mL of the 2 mg/mL liquid (5 mg) once a day for 28 days, then 0.15 mL of the 2 mg/mL liquid (0.3 mg) once a day for 14 days", "sig");
+    eq(out().sig, "Take 1 × 10 mg tablet (10 mg) once a day for 28 days, then 2.5 mL of the 2 mg/mL liquid (5 mg) once a day for 28 days, then 0.15 mL of the 2 mg/mL liquid (0.3 mg) once a day for 14 days, then stop", "sig");
     eq(out().total, "28 × 10 mg tablets, 73 mL of 2 mg/mL liquid", "total");
     ok(/0\.15 mL is hard to measure accurately/.test($("#formWarnings").textContent), "warning");
   });
@@ -168,7 +172,7 @@
     choose(steps()[0].querySelector(".tc-product-select"), products()[1].dataset.id);
     type(steps()[0].querySelector(":scope > .tc-perday .tc-dose"), 3.4);
     click("#calculateButton");
-    eq(out().sig, "Take 3.4 mg (as labelled, compounded 1 mg) once a day for 7 days", "other sig");
+    eq(out().sig, "Take 3.4 mg (as labelled, compounded 1 mg) once a day for 7 days, then stop", "other sig");
     ok(/not checked against a product/.test($("#formWarnings").textContent), "other warning");
   });
 
@@ -192,11 +196,11 @@
     ok(pair && visible(pair), "a dose-time pair is ready");
     type(pair.querySelector(".tc-dose"), 5);
     click("#calculateButton");
-    eq(out().sig, "Take 1 tablet (5 mg) in the morning for 7 days", "times style");
+    eq(out().sig, "Take 1 tablet (5 mg) in the morning for 7 days, then stop", "times style");
     setStyle("perDay");
     eq(steps()[0].querySelector(":scope > .tc-perday .tc-dose").value, "10", "per-day dose kept");
     click("#calculateButton");
-    eq(out().sig, "Take 2 tablets (10 mg) once a day for 7 days", "per-day style");
+    eq(out().sig, "Take 2 tablets (10 mg) once a day for 7 days, then stop", "per-day style");
     setStyle("times");
     eq(steps()[0].querySelector(".doseTimePair .tc-dose").value, "5", "pair kept");
   });
@@ -207,7 +211,7 @@
     ok(!$("#formMessages").hidden, "refused with halves");
     product(1, { split: 4 });
     click("#calculateButton");
-    eq(out().sig, "Take ¼ tablet (1.25 mg) once a day for 4 days", "quarters");
+    eq(out().sig, "Take ¼ tablet (1.25 mg) once a day for 4 days, then stop", "quarters");
     product(1, { split: 1 }); type(steps()[0].querySelector(":scope > .tc-perday .tc-dose"), 2.5);
     click("#calculateButton");
     ok(/can't be given with whole tablets only/.test($("#formMessages").textContent), "whole only");
@@ -216,7 +220,7 @@
   await test("Product problems are listed and the field marked", () => {
     addStd(5,1,7);
     click("#calculateButton");
-    eq($$("#formMessages li").map(li => li.textContent), ["Product 1: enter the tablet strength."], "messages");
+    eq($$("#formMessages li").map(li => li.textContent), ["Product 1: enter the medicine (for example citalopram).", "Product 1: enter the tablet strength."], "messages (v2.2: the medicine is required)");
     ok(products()[0].querySelector(".tc-strength").classList.contains("tc-invalid"), "strength marked");
   });
 
@@ -258,7 +262,8 @@
     eq(h.querySelector("h1").textContent, "Prednisone: your reducing schedule", "title");
     ok(/Starts 04-01-2027, finishes 28-01-2027 \(25 days\)/.test(h.textContent), "dates and length");
     const rows = Array.from(h.querySelectorAll(".tc-h-table tbody tr")).map(tr => Array.from(tr.cells).map(c => c.textContent));
-    eq(rows.length, 5, "one row per step");
+    eq(rows.length, 6, "one row per step, then what to do after the last one (v2.2)");
+    eq(rows[5], ["From 29-01-2027", "Stop: no more doses.", "None"], "then stop");
     eq(rows[0], ["04-01-2027 to 08-01-2027\n(5 days)", "8 × 5 mg tablets (40 mg) once a day", "40 mg"], "first row");
     eq(rows[4], ["24-01-2027 to 28-01-2027\n(5 days)", "1 × 5 mg tablet (5 mg) once a day", "5 mg"], "last row");
     ok(!h.querySelector(".tc-h-ticks") && !/sick-day/.test(h.textContent), "no tick list or sick-day advice unless asked");
@@ -279,7 +284,7 @@
     ok(/take 10 mg a day/.test(h.textContent) && /call 111/.test(h.textContent), "sick-day advice");
     const ticks = Array.from(h.querySelectorAll(".tc-h-ticktable tbody tr")).map(tr => tr.cells[0].textContent);
     eq(ticks, ["27-02-2027", "28-02-2027", "01-03-2027", "02-03-2027", "03-03-2027"], "one line a day across the month end");
-    ok(/v2\.1 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
+    ok(/v2\.2 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
   });
 
   await test("Clinical note: copied, shown, and includes dates, sig, dispense and steps", async () => {
@@ -292,11 +297,12 @@
     ok(!$("#noteBox").hidden && /copied/.test($("#copyStatus").textContent), "shown, with status");
     eq(note.split("\n"), [
       "Prednisone taper: 4 days, 04-01-2027 to 07-01-2027.",
-      "Sig: Take 2 tablets (10 mg) once a day for 2 days, then 1 tablet (5 mg) once a day for 2 days.",
+      "Sig: Take 2 tablets (10 mg) once a day for 2 days, then 1 tablet (5 mg) once a day for 2 days, then stop.",
       "Dispense: 6 × 5 mg tablets.",
       "Steps:",
       "1. 04-01-2027 to 05-01-2027 (2 days), 10 mg a day: 2 × 5 mg tablets (10 mg) once a day",
-      "2. 06-01-2027 to 07-01-2027 (2 days), 5 mg a day: 1 × 5 mg tablet (5 mg) once a day"
+      "2. 06-01-2027 to 07-01-2027 (2 days), 5 mg a day: 1 × 5 mg tablet (5 mg) once a day",
+      "After 07-01-2027: Stop."
     ], "note text");
   });
 
@@ -355,7 +361,7 @@
     choose($("#presetSelect"), "fluoxetine"); click("#addPresetButton");
     addStd(20,1,14,1); addStd(10,1,14,2);
     click("#calculateButton");
-    eq(out().sig, "Take 1 × 20 mg capsule (20 mg, Fluoxetine) once a day for 14 days, then ½ of a 20 mg tablet (10 mg, Fluoxetine dispersible) once a day for 14 days", "sig names the products when their names differ");
+    eq(out().sig, "Take 1 × 20 mg capsule (20 mg, Fluoxetine) once a day for 14 days, then ½ of a 20 mg tablet (10 mg, Fluoxetine dispersible) once a day for 14 days, then stop", "sig names the products when their names differ");
     eq(out().total, "14 × 20 mg capsules (Fluoxetine), 7 × 20 mg tablets (Fluoxetine dispersible)", "total");
   });
 
@@ -495,8 +501,8 @@
     eq($("#medicationName").value, "Venlafaxine", "name filled from the preset");
     $("#medicationName").value = "Prednisone";
     click("#printHandoutButton");
-    ok(/doesn't match the products \(Venlafaxine\)/.test($("#pdfMessages").textContent), "mismatch refused");
-    ok(/compounded product added by "Build a taper"/.test($("#pdfMessages").textContent), "compounded product must be described");
+    ok(/doesn't name the products' medicine \(Venlafaxine\)/.test($("#pdfMessages").textContent), "mismatch refused");
+    ok(/is a compounded or other product/.test($("#pdfMessages").textContent), "compounded product must be described");
     eq(W.__printed, 0, "not printed");
     $("#medicationName").value = "";
     const other = products().find(p => p.querySelector(".tc-type").value === "other");
@@ -531,8 +537,10 @@
     ok($("#genBelow5").offsetParent !== null && $("#genStep").offsetParent === null && $("#genDrug").offsetParent === null, "steroid fields only");
     type($("#genStart"), 40); click("#genPreviewButton"); applyBuilt();
     ok($("#formMessages").hidden, "no problems");
-    eq(steps().length, 18, "40 mg to 1 mg");
-    eq(out().duration, String(4 * 7 + 9 * 14 + 5 * 28), "duration");
+    eq(steps().length, 14, "40 mg to 5 mg, held there (v2.2 default)");
+    eq(out().duration, String(4 * 7 + 9 * 14 + 28), "duration");
+    eq($("#finalAction").value, "review", "review before any further reduction");
+    ok(/then continue the last dose \(5 mg a day\) and review before any further reduction$/.test(out().sig), "sig ends with the review");
     ok(/^Take 2 × 20 mg tablets \(40 mg\) once a day for 7 days, then 1 × 20 mg tablet \+ 3 × 5 mg tablets \(35 mg\)/.test(out().sig), "sig: " + out().sig.slice(0, 120));
     ok(/, then 1 × 5 mg tablet \+ 4 × 1 mg tablets \(9 mg\) once a day for 14 days/.test(out().sig), "9 mg is 5 mg + 4 × 1 mg");
   });
@@ -557,6 +565,126 @@
     eq(steps().length, 0, "steps untouched");
   });
 
+  // ---- External audit of v2.1 (v2.2 safety release) ----
+  const citalopramTaper = () => {
+    choose($("#presetSelect"), "citalopram"); click("#addPresetButton");
+    type($("#genStart"), 20); click("#genPreviewButton"); applyBuilt();
+    const other = products().find(p => p.querySelector(".tc-type").value === "other");
+    if (other) type(other.querySelector(".tc-label"), "Citalopram 2 mg/mL oral liquid");
+    $("#startDatePicker").value = "2027-01-04";
+  };
+  await test("Audit v2.2 #1: citalopram products labelled escitalopram are blocked (whole words); the name follows the products", () => {
+    citalopramTaper();
+    eq($("#medicationName").value, "Citalopram", "filled in from the products");
+    type($("#medicationName"), "Escitalopram");
+    click("#printHandoutButton");
+    ok(/doesn't name the products' medicine \(Citalopram\)/.test($("#pdfMessages").textContent), "escitalopram refused: " + $("#pdfMessages").textContent);
+    click("#copyNoteButton");
+    ok($("#noteBox").hidden, "no clinical note either");
+    type($("#medicationName"), "Citalopram (not escitalopram)");
+    click("#printHandoutButton");
+    ok(/names Escitalopram, but the products are Citalopram/.test($("#pdfMessages").textContent), "a heading naming another medicine is refused");
+    type($("#medicationName"), "Citalopram 20 mg tablets");
+    click("#printHandoutButton");
+    eq($("#pdfMessages").textContent, "", "no problems");
+    eq(W.__printed, 1, "a descriptive name that names citalopram prints");
+  });
+  await test("Audit v2.2 #2: steroid sick-day advice is unticked for another medicine and blocked at print", () => {
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    ok($("#includeSickDay").checked, "ticked for prednisone");
+    choose($("#presetSelect"), "citalopram"); click("#addPresetButton");
+    ok($("#includeSickDay").checked, "kept while a prednisone product is listed");
+    type(products()[0].querySelector(".tc-medicine"), "Citalopram");
+    ok($("#includeSickDay").checked, "kept while products 2 to 4 are still prednisone");
+    for (const p of products().slice(0, 4)) type(p.querySelector(".tc-medicine"), "Citalopram");
+    ok(!$("#includeSickDay").checked, "unticked once no product is prednisone");
+    for (const p of products().slice(0, 4)) type(p.querySelector(".tc-medicine"), "Prednisone");
+    type($("#genStart"), 20); click("#genPreviewButton"); applyBuilt();
+    $("#startDatePicker").value = "2027-01-04";
+    $("#includeSickDay").checked = true;
+    click("#printHandoutButton");
+    ok(/Steroid sick-day advice is ticked, but this taper is Citalopram/.test($("#pdfMessages").textContent), "blocked: " + $("#pdfMessages").textContent);
+    eq(W.__printed, 0, "not printed");
+    W.TaperApp.buildHandout(W.TaperApp.readPlan(), new Date(2027, 0, 4));
+    ok(!/sick-day/.test($("#handout").textContent), "the handout itself leaves it out for citalopram");
+  });
+  await test("Audit v2.2 #3/#4: prednisone 7.5 mg held at 5 mg; the sig, note and handout say keep taking 5 mg until reviewed", async () => {
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    eq($("#genBelow5").value, "hold", "hold at 5 mg is the default");
+    type($("#genStart"), 7.5); click("#genPreviewButton"); applyBuilt();
+    eq(steps().map(st => st.querySelector(":scope > .tc-perday .tc-dose").value), ["7.5", "6.5", "5.5", "5"], "7.5, 6.5, 5.5, 5");
+    eq($("#finalAction").value, "review", "final action carried over");
+    ok(/then continue the last dose \(5 mg a day\) and review before any further reduction$/.test(out().sig), "sig: " + out().sig);
+    $("#startDatePicker").value = "2027-01-04";
+    click("#printHandoutButton");
+    eq(W.__printed, 1, "printed");
+    const h = $("#handout");
+    ok(/after 14-03-2027 keep taking 5 mg a day until your prescriber reviews you/.test(h.textContent), "meta line: " + h.querySelector(".tc-h-meta").textContent);
+    const rows = Array.from(h.querySelectorAll(".tc-h-table tbody tr")).map(tr => Array.from(tr.cells).map(c => c.textContent));
+    const last = rows[rows.length - 1];
+    eq(last[0], "From 15-03-2027", "row after the last step");
+    ok(/Keep taking the last dose every day and see your prescriber before reducing any further\. Don't stop it\./.test(last[1]) && last[2] === "5 mg", "last row: " + last.join(" | "));
+    ok(!/finishes/.test(h.querySelector(".tc-h-meta").textContent), "never says it finishes");
+    click("#copyNoteButton");
+    await new W.Promise(r => W.setTimeout(r, 0));
+    ok(/After 14-03-2027: Continue 5 mg a day and review before any further reduction/.test($("#clinicalNote").value), "note");
+    ok(/seek urgent medical attention immediately\. You may need a steroid injection/.test(h.textContent), "stronger emergency wording");
+  });
+  await test("Audit v2.2 #5: a steroid interval of one day is refused on the page", () => {
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    type($("#genStart"), 7); type($("#genEvery5to10"), 1); click("#genPreviewButton");
+    ok(/whole days from 7 to 28/.test($("#genMessages").textContent), $("#genMessages").textContent);
+    eq(steps().length, 0, "no steps");
+  });
+  await test("Audit v2.2 #8: a blank or vague compounded description blocks printing; venlafaxine must say its release", () => {
+    choose($("#presetSelect"), "venlafaxine"); click("#addPresetButton");
+    type($("#genStart"), 150); type($("#genEvery"), 28); type($("#genStopBelow"), 5);
+    click("#genPreviewButton"); applyBuilt();
+    $("#startDatePicker").value = "2027-01-04";
+    const other = products().find(p => p.querySelector(".tc-type").value === "other");
+    for (const label of ["", "   ", "compounded", "Liquid or compounded product from a pharmacy"]) {
+      type(other.querySelector(".tc-label"), label);
+      click("#printHandoutButton");
+      ok(/is a compounded or other product/.test($("#pdfMessages").textContent), `"${label}" refused`);
+    }
+    type(other.querySelector(".tc-label"), "Venlafaxine 15 mg/mL oral liquid");
+    click("#printHandoutButton");
+    ok(/modified-release or immediate-release/.test($("#pdfMessages").textContent), "release must be stated");
+    eq(W.__printed, 0, "nothing printed yet");
+    type(other.querySelector(".tc-label"), "Venlafaxine 15 mg/mL oral liquid (immediate release)");
+    click("#printHandoutButton");
+    eq(W.__printed, 1, "printed once described");
+  });
+  await test("Audit v2.2: an unidentified product beside a named medicine is blocked; combined strengths leave it out", () => {
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    click("#addProductButton");
+    const extra = products()[products().length - 1];
+    type(extra.querySelector(".tc-strength"), 2);
+    const sel = () => Array.from(D.querySelectorAll(".tc-product-select option")).map(o => o.value);
+    addStd(7, 1, 7, products().length);
+    click("#calculateButton");
+    ok(/enter the medicine/.test($("#formMessages").textContent), "medicine required: " + $("#formMessages").textContent);
+    ok(extra.querySelector(".tc-medicine").classList.contains("tc-invalid"), "field marked");
+    eq(out().sig, "", "no results");
+    ok(sel().includes("combine:prednisone"), "combined prednisone strengths offered");
+  });
+  await test("Audit v2.2: steps edited after building get the builder's checks again; changing inputs never prints a stale handout", () => {
+    choose($("#presetSelect"), "gabapentin"); click("#addPresetButton");
+    type($("#genStart"), 900); click("#genPreviewButton"); applyBuilt();
+    ok($("#formWarnings").hidden || !/falls by up to/.test($("#formWarnings").textContent), "no weekly caution as built");
+    // 900, 800, 700, 600 and 500 mg a day, a day each: 400 mg less in 4 days.
+    for (const st of steps().slice(0, 4)) type(st.querySelector(".tc-duration"), 1);
+    click("#calculateButton");
+    ok(/Check \(steps edited by hand after the taper was built\): The dose falls by up to 400 mg in 7 days/.test($("#formWarnings").textContent), "weekly limit checked again: " + $("#formWarnings").textContent.slice(0, 300));
+    $("#startDatePicker").value = "2027-01-04";
+    click("#printHandoutButton");
+    const before = $("#handout").textContent;
+    type(steps()[0].querySelector(".tc-duration"), 9);
+    ok($("#totalDuration").textContent === "", "results cleared after a change");
+    click("#printHandoutButton");
+    ok($("#handout").textContent !== before && /\(9 days\)/.test($("#handout").textContent), "the handout is built again from the current inputs");
+  });
+
   await test("More Info opens and closes", () => {
     ok($("#infoBar").hidden, "starts closed");
     click("#infoToggle");
@@ -569,8 +697,8 @@
     const d = new Date();
     const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     eq($("#startDatePicker").value, iso, "start date");
-    ok(/\(v2\.1\)/.test(D.title), "title version");
-    ok(/v2\.1, revised/.test($("#calc_source").textContent), "footer version");
+    ok(/\(v2\.2\)/.test(D.title), "title version");
+    ok(/v2\.2, revised/.test($("#calc_source").textContent), "footer version");
   });
 
   const failed = results.filter(r => !r.ok);

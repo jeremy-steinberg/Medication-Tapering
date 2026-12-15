@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v2.1: optional NZ product presets (data only).
+// Medication Tapering Calculator v2.2: optional NZ product presets (data only).
 // Choosing a preset fills in product rows; everything stays editable and free entry is always
 // available. Products are named by medicine, not brand: brands and funding change often, so the
 // presets carry only strengths, forms and splitting, and each note says to check the product
@@ -148,7 +148,7 @@
         { type: "capsule", strength: 300, label: "Gabapentin" },
         { type: "capsule", strength: 100, label: "Gabapentin" }
       ],
-      note: `100, 300 and 400 mg capsules (whole capsules). Taken three times a day, no more than 12 hours apart (data sheet). "Build a taper" is set to 10% of the daily dose every 2 weeks, split morning, midday and night, flagging any step that cuts more than 300 mg a week (bpac 2024: 5 to 10% every 2 to 6 weeks, up to 25% if tolerated, usually no more than 300 mg a week). Each dose uses one capsule strength; the steps can be edited to mix them. No NZ oral liquid on file, so the taper ends at 100 mg. ${CHECK}`,
+      note: `100, 300 and 400 mg capsules (whole capsules). Taken three times a day, no more than 12 hours apart (data sheet). "Build a taper" is set to 10% of the daily dose every 2 weeks, split morning, midday and night, flagging any step that cuts more than 300 mg a week (bpac 2024: 5 to 10% every 2 to 6 weeks, up to 25% if tolerated, usually no more than 300 mg a week). With "Combine strengths" ticked, a dose can mix capsule strengths. No NZ oral liquid on file, so the taper ends at 100 mg. ${CHECK}`,
       source: "Medsafe gabapentin 100, 300 and 400 mg capsule data sheet (revised 13 Jun 2024) and bpac \"Deprescribing gabapentinoids\" (Sep 2024), read 15 Dec 2026",
       builder: { method: "percentage", percent: 10, every: 14, stopBelow: 100, allowOther: false, times: "tds", maxPerWeek: 300 }
     },
@@ -162,7 +162,7 @@
         { type: "capsule", strength: 75, label: "Pregabalin" },
         { type: "capsule", strength: 25, label: "Pregabalin" }
       ],
-      note: `25, 75, 150 and 300 mg capsules (the strengths on Pharmac's notice; others are registered). Taken twice a day. "Build a taper" is set to 10% of the daily dose every 2 weeks, split morning and night, flagging any step that cuts more than 50 mg a week (bpac 2024: 5 to 10% every 2 to 6 weeks, usually no more than 50 to 100 mg a week). Each dose uses one capsule strength; the steps can be edited to mix them. A 20 mg/mL oral solution is registered in NZ: if one is available, add it as a liquid for smaller steps. ${CHECK}`,
+      note: `25, 75, 150 and 300 mg capsules (the strengths on Pharmac's notice; others are registered). Taken twice a day. "Build a taper" is set to 10% of the daily dose every 2 weeks, split morning and night, flagging any step that cuts more than 50 mg a week (bpac 2024: 5 to 10% every 2 to 6 weeks, usually no more than 50 to 100 mg a week). With "Combine strengths" ticked, a dose can mix capsule strengths. A 20 mg/mL oral solution is registered in NZ: if one is available, add it as a liquid for smaller steps. ${CHECK}`,
       source: "Medsafe pregabalin capsule data sheet (revised 3 Jun 2026), Pharmac pregabalin brand notice and pregabalin 20 mg/mL oral solution data sheet, and bpac \"Deprescribing gabapentinoids\" (Sep 2024), read 15 Dec 2026",
       builder: { method: "percentage", percent: 10, every: 14, stopBelow: 25, allowOther: false, times: "bd", maxPerWeek: 50 }
     }
