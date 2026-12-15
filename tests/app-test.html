@@ -281,6 +281,37 @@
     ok(/could not be loaded/.test($("#pdfMessages").textContent), "message shown");
   });
 
+  await test("NZ preset replaces the blank starting product, with its note", () => {
+    click("#addTaperStepButton");
+    choose($("#presetSelect"), "citalopram");
+    click("#addPresetButton");
+    eq(products().length, 1, "blank row replaced");
+    eq(products()[0].querySelector(".tc-label").value, "Celapram", "label");
+    eq(products()[0].querySelector(".tc-strength").value, "20", "strength");
+    eq(steps()[0].querySelector(".tc-product-select").value, products()[0].dataset.id, "the step follows");
+    ok(!$("#presetNotes").hidden && /Celapram 20 mg tablet: break-line/.test($("#presetNotes").textContent), "note shown");
+    ok(/Source: Antidepressant Switch Planner NZ product data/.test($("#presetNotes").textContent), "source shown");
+    eq($("#presetSelect").value, "", "chooser reset");
+  });
+
+  await test("NZ preset added beside filled-in products; note goes when its products go", () => {
+    product(1, { strength: 10 });
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    eq(products().length, 5, "kept the filled-in product and added four");
+    eq(products().map(p => p.querySelector(".tc-split").value).slice(1), ["1", "1", "1", "1"], "whole tablets");
+    for (let i = 0; i < 4; i++) click(products()[1].querySelector(".tc-remove-product"));
+    eq(products().length, 1, "preset products removed");
+    ok($("#presetNotes").hidden, "note hidden");
+  });
+
+  await test("Fluoxetine preset: capsules for 20 mg steps, dispersible tablets for 10 mg", () => {
+    choose($("#presetSelect"), "fluoxetine"); click("#addPresetButton");
+    addStd(20,1,14,1); addStd(10,1,14,2);
+    click("#calculateButton");
+    eq(out().sig, "Take 1 × 20 mg capsule (20 mg, Arrow-Fluoxetine) once a day for 14 days, then ½ of a 20 mg tablet (10 mg, Fluox dispersible) once a day for 14 days", "sig names the products when their names differ");
+    eq(out().total, "14 × 20 mg capsules (Arrow-Fluoxetine), 7 × 20 mg tablets (Fluox dispersible)", "total");
+  });
+
   await test("More Info opens and closes", () => {
     ok($("#infoBar").hidden, "starts closed");
     click("#infoToggle");
@@ -293,8 +324,8 @@
     const d = new Date();
     const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     eq($("#startDatePicker").value, iso, "start date");
-    ok(/\(v1\.3\)/.test(D.title), "title version");
-    ok(/v1\.3, revised/.test($("#calc_source").textContent), "footer version");
+    ok(/\(v1\.4\)/.test(D.title), "title version");
+    ok(/v1\.4, revised/.test($("#calc_source").textContent), "footer version");
   });
 
   const failed = results.filter(r => !r.ok);

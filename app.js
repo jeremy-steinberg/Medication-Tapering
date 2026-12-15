@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.3: page logic (products, steps, results, PDF).
+// Medication Tapering Calculator v1.4: page logic (products, steps, results, PDF).
 // Calculations are in taper-engine.js. Nothing entered leaves the browser.
 (function () {
   "use strict";
@@ -86,6 +86,53 @@
       sel.value = options.some(o => o.id === keep) ? keep : options[0].id;
     }
     $("#taperScheduleDiv").dataset.many = String(els.length > 1);
+    showPresetNotes();
+  }
+
+  // ---- NZ product presets (products.js) ----
+
+  const PRESETS = (window.TaperProducts && window.TaperProducts.PRESETS) || [];
+
+  // Notes for the presets whose products are still in the list.
+  function showPresetNotes() {
+    const box = $("#presetNotes");
+    if (!box) return;
+    const ids = new Set(productEls().map(el => el.dataset.preset).filter(Boolean));
+    box.textContent = "";
+    for (const p of PRESETS.filter(x => ids.has(x.id))) {
+      const div = document.createElement("div");
+      div.className = "tc-preset-note";
+      const strong = document.createElement("strong");
+      strong.textContent = `${p.name}: `;
+      div.appendChild(strong);
+      div.appendChild(document.createTextNode(`${p.note} Source: ${p.source}.`));
+      box.appendChild(div);
+    }
+    box.hidden = !ids.size;
+  }
+
+  // A product row nobody has filled in yet (the one the page starts with).
+  function isBlankProduct(el) {
+    const p = readProduct(el);
+    return !Number.isFinite(p.strength) && !Number.isFinite(p.concentration) && !p.label.trim() && !el.dataset.preset;
+  }
+
+  function addPreset(id) {
+    const preset = PRESETS.find(p => p.id === id);
+    if (!preset) return;
+    const before = productEls();
+    const blank = before.length === 1 && isBlankProduct(before[0]) ? before[0] : null;
+    const added = preset.products.map(v => {
+      const el = addProduct(v);
+      el.dataset.preset = preset.id;
+      return el;
+    });
+    if (blank) {
+      // Steps that pointed at the blank row move to the first preset product.
+      for (const sel of $$(".tc-product-select")) if (sel.value === blank.dataset.id) sel.value = added[0].dataset.id;
+      blank.parentNode.removeChild(blank);
+    }
+    refreshProducts();
   }
 
   // values: { type, strength, split, concentration, measure, label } (any may be left out).
@@ -335,6 +382,11 @@
   function init() {
     $("#startDatePicker").value = todayISO();
     addProduct({ type: "tablet" });
+    for (const p of PRESETS) $("#presetSelect").add(new Option(p.name, p.id));
+    $("#addPresetButton").addEventListener("click", () => {
+      addPreset($("#presetSelect").value);
+      $("#presetSelect").value = "";
+    });
 
     $("#dosingStyle").addEventListener("change", showStyle);
     $("#addProductButton").addEventListener("click", () => addProduct({ type: "tablet" }));
@@ -379,7 +431,7 @@
   }
 
   // For the page tests and later phases (generators fill the form through these).
-  window.TaperApp = { addProduct, addStep, addPair, readPlan, calculate, refreshProducts };
+  window.TaperApp = { addProduct, addPreset, addStep, addPair, readPlan, calculate, refreshProducts };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();

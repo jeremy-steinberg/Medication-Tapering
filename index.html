@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v1.4 (15 Dec 2026): optional NZ product presets (prednisone tablets, prednisolone oral liquid, citalopram, escitalopram, fluoxetine, paroxetine, sertraline). Each fills in product rows with the splitting the data sheet supports, the brand, and a note on its source and funding; all stay editable. -->
 <!-- v1.3 (15 Dec 2026): one schedule model. The three calculator types are replaced by a products list (tablets with their own splitting setting, capsules, liquids in mg/mL measured to a chosen step, or another formulation given "as labelled") and a dosing style (same dose a number of times a day, or set times of day). Each step can use any product, so a taper can go from tablets to a liquid. Switching dosing style keeps what was entered for both. Liquid doses print in mL, with a warning below 0.2 mL. -->
 <!-- v1.2 (15 Dec 2026): every dose is checked against how far the tablets may be split (whole, halves or quarters; halves by default), with the nearest doses that can be given. Sig rewritten in plain wording with the mg dose and ½ ¼ ¾ (no raw fractions such as 0.3333). Quantities say what they assume about the rest of a split tablet. Stricter checks: no zero or negative values, whole days and whole times a day, no empty or repeated dose-time pairs; a rise between steps is pointed out without stopping the calculation. -->
 <!-- v1.1 (15 Dec 2026): same calculations as v1.0, restructured. Runs in an iframe on the site (wordpress.html, calculator.json, frame-height.js), so the theme and the calculator no longer restyle each other. Calculations moved to taper-engine.js with browser tests. Problems are shown beside the form instead of pop-ups, and changing the calculator type keeps the steps entered for each type. -->
@@ -7,8 +8,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Medication Tapering Calculator (v1.3)</title>
-  <link rel="stylesheet" href="styles.css?v=1.3">
+  <title>Medication Tapering Calculator (v1.4)</title>
+  <link rel="stylesheet" href="styles.css?v=1.4">
 </head>
 <body>
 <div id="taperingCalculator">
@@ -20,12 +21,19 @@
   <div id="infoBar" hidden>
     <p>Welcome to the Medication Tapering Calculator. This tool is designed to assist doctors in creating tapering schedules when prescribing.</p>
     <p><strong>Products:</strong> list what will be dispensed. Tablets can be limited to whole tablets, halves or quarters; capsules are whole only; liquids are entered in mg/mL and measured to the step you choose (0.1 mL with a 1 mL oral syringe, for example); "other" covers compounded products, given in mg as labelled. With more than one product, each step picks its own, so a taper can move from a higher-strength tablet to a lower one, or on to a liquid for the last small doses.</p>
+    <p><strong>NZ products:</strong> optionally fill in the NZ brands and strengths for prednisone, prednisolone oral liquid, citalopram, escitalopram, fluoxetine, paroxetine or sertraline. Each sets the splitting its data sheet supports and shows where the facts come from. Check them, and remove strengths you won't use.</p>
     <p><strong>Dosing:</strong> the same dose a number of times a day, or different doses at set times of day. Doses are always entered in mg and are checked against the product chosen.</p>
     <p>Please ensure accurate input of medication strengths and dosages to generate a precise tapering plan. Remember, this calculator is a guide only.</p>
   </div>
 
   <form id="taperForm" novalidate>
     <h3>Products:</h3>
+    <div class="tc-preset-row">
+      <div class="input-group"><label for="presetSelect">Fill in NZ products (optional):</label>
+        <select id="presetSelect" class="tc-select"><option value="">Choose a medicine…</option></select></div>
+      <button type="button" id="addPresetButton" class="tc-secondary">Add these products</button>
+    </div>
+    <div id="presetNotes" class="tc-preset-notes" hidden></div>
     <div id="productList"></div>
     <button type="button" id="addProductButton" class="tc-secondary">Add Product</button>
 
@@ -66,7 +74,7 @@
 
   <div id="calc_source">
     <p>Calculator written by Dr Jeremy Steinberg, GP, Auckland, <a href="https://www.jackofallorgans.com/contact" target="_top">contact</a> for suggestions.</p>
-    <p>Medication Tapering Calculator v1.3, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
+    <p>Medication Tapering Calculator v1.4, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
   </div>
 </div>
 
@@ -135,8 +143,9 @@
 </template>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="taper-engine.js?v=1.3"></script>
-<script src="app.js?v=1.3"></script>
-<script src="frame-height.js?v=1.3"></script>
+<script src="taper-engine.js?v=1.4"></script>
+<script src="products.js?v=1.4"></script>
+<script src="app.js?v=1.4"></script>
+<script src="frame-height.js?v=1.4"></script>
 </body>
 </html>

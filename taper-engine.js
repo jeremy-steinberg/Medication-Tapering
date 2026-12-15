@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.3: calculation engine.
+// Medication Tapering Calculator v1.4: calculation engine.
 // Pure functions only: no DOM, no network, no storage. app.js reads the form, calls these and
 // shows the results; tests/test.html checks them directly.
 //
@@ -262,10 +262,12 @@
     return null; // other: the mg dose is the instruction
   }
 
-  // "1½ tablets (7.5 mg)", "2.5 mL (5 mg)", "3.4 mg (as labelled)".
-  function dosePhrase(dose, p, many) {
+  // "1½ tablets (7.5 mg)", "2.5 mL (5 mg)", "3.4 mg (as labelled)". withLabel adds the product's
+  // name ("½ of a 20 mg tablet (10 mg, Fluox dispersible)") when the products in use have different names.
+  function dosePhrase(dose, p, many, withLabel) {
     const amount = amountPhrase(dose, p, many);
-    if (amount) return `${amount} (${formatMg(dose)})`;
+    const label = withLabel && p.label && p.label.trim() ? `, ${p.label.trim()}` : "";
+    if (amount) return `${amount} (${formatMg(dose)}${label})`;
     const name = p.label && p.label.trim() ? `, ${p.label.trim()}` : "";
     return `${formatMg(dose)} (as labelled${name})`;
   }
@@ -294,6 +296,8 @@
     const { style, products, steps } = plan;
     const used = new Set(steps.map(s => s.productId));
     const many = used.size > 1;
+    const labels = new Set(products.filter(p => used.has(p.id)).map(p => (p.label || "").trim()));
+    const withLabel = many && labels.size > 1;
     const sums = new Map(products.map(p => [p.id, { exact: 0, notKept: 0, mg: 0 }]));
     let totalDuration = 0;
     const sig = [];
@@ -317,10 +321,10 @@
       const take = i === 0 ? "Take" : "then";
       if (style === "times") {
         const parts = ds.slice().sort((a, b) => TIMES.indexOf(a.time) - TIMES.indexOf(b.time))
-          .map(d => `${dosePhrase(d.dose, p, many)} ${TIME_PHRASE[d.time] || `in the ${d.time}`}`);
+          .map(d => `${dosePhrase(d.dose, p, many, withLabel)} ${TIME_PHRASE[d.time] || `in the ${d.time}`}`);
         sig.push(`${take} ${parts.join(" and ")} for ${dayWords(s.duration)}`);
       } else {
-        sig.push(`${take} ${dosePhrase(s.dose, p, many)} ${frequencyWords(s.frequency)} for ${dayWords(s.duration)}`);
+        sig.push(`${take} ${dosePhrase(s.dose, p, many, withLabel)} ${frequencyWords(s.frequency)} for ${dayWords(s.duration)}`);
       }
     });
 

@@ -8,8 +8,9 @@ Live at https://www.jackofallorgans.com/tapering/ (shortcode `[tapering_calculat
 
 | Path | What it is |
 |---|---|
-| `index.html`, `styles.css`, `app.js` | The calculator page (v1.3). Runs inside an iframe on the site. |
+| `index.html`, `styles.css`, `app.js` | The calculator page (v1.4). Runs inside an iframe on the site. |
 | `taper-engine.js` | Calculations: pure functions, no page access. |
+| `products.js` | Optional NZ product presets, each with its source and check date (data only). |
 | `wordpress.html`, `calculator.json`, `frame-height.js`, `wordpress-embed.js` | Website embedding (Medical Calculators plugin, iframe pattern with the frame-height handshake). |
 | `tests/test.html`, `tests/app-test.html` | Engine tests and page tests. Open them over http (see below). |
 | `docs/IMPROVEMENT-PLAN.md` | The plan for v2.0: problems found, design, phases and decisions. |
@@ -32,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "& '<skill>\scripts\make-
 
 Then in the WordPress dashboard: **Calculators → Installed calculators**, choose `dist\tapering-calculator.zip`, under **This zip is for** pick **Update** for the existing `tapering-calculator` row, Upload, and clear the page/CDN cache. **Versions → Restore** on that row puts the previous files back.
 
-When releasing, bump the version in: the comment at the top of `index.html`, its `<title>`, the footer, every `?v=` in `index.html`, `wordpress.html`, and the headers of `app.js` and `taper-engine.js`.
+When releasing, bump the version in: the comment at the top of `index.html`, its `<title>`, the footer, every `?v=` in `index.html`, `wordpress.html`, and the headers of `app.js`, `taper-engine.js`, `products.js` and `styles.css`.
 
 ## Disclaimer
 

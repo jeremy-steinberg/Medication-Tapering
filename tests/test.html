@@ -15,6 +15,7 @@
 <div id="summary">Running…</div>
 <ol id="results"></ol>
 <script src="../taper-engine.js"></script>
+<script src="../products.js"></script>
 <script>
 // Reference cases A–F are docs/REFERENCE-CASES.md. From v1.3 a plan is { style, products, steps }:
 // v1.0's "standard" is one tablet product, "time-dose pairs" is style "times", and "variable
@@ -247,6 +248,34 @@
     const plan = times([tab(5)], [tp("t5", 1, [[5,"night"],[2.5,"midday"],[10,"morning"],[5,"evening"]])]);
     expectEq(E.calculate(plan).sig, "Take 2 tablets (10 mg) in the morning and ½ tablet (2.5 mg) at midday and 1 tablet (5 mg) in the evening and 1 tablet (5 mg) at night for 1 day");
     expectEq(E.buildSchedule(plan, START).map(r => r.timeOfDay), ["Morning", "Midday", "Evening", "Night"]);
+  });
+
+  // ---- NZ product presets (products.js) ----
+  const PRESETS = window.TaperProducts.PRESETS;
+  test("Presets: every product is valid and every preset names its source", () => {
+    for (const p of PRESETS) {
+      const products = p.products.map((x, i) => ({ id: `${p.id}${i}`, ...x }));
+      expectEq(E.validate({ style: "perDay", products, steps: [] }).map(x => x.message), ["Add at least one taper step."], p.id);
+      ok(p.note && p.source && p.name, `${p.id} has name, note and source`);
+    }
+    expectEq(PRESETS.map(p => p.id), ["prednisone", "prednisolone-liquid", "citalopram", "escitalopram", "fluoxetine", "paroxetine", "sertraline"]);
+  });
+  test("Presets: splitting follows the data sheets", () => {
+    const get = id => PRESETS.find(p => p.id === id).products;
+    expectEq(get("prednisone").map(x => [x.strength, x.split]), [[20,1],[5,1],[2.5,1],[1,1]], "prednisone whole tablets");
+    expectEq(get("citalopram").map(x => x.split), [2], "citalopram halves");
+    expectEq(get("escitalopram").map(x => x.split), [1,1,1], "escitalopram whole (equal halves not stated)");
+    expectEq(get("fluoxetine").map(x => [x.type, x.split]), [["capsule", undefined], ["tablet", 2]], "fluoxetine capsule whole, dispersible halves");
+    expectEq(get("sertraline").map(x => [x.strength, x.split]), [[100,1],[50,2]], "sertraline");
+  });
+  test("Presets: a prednisone taper from 40 mg to 1 mg can be given with the whole tablets", () => {
+    const products = PRESETS.find(p => p.id === "prednisone").products.map((x, i) => ({ id: `p${i}`, ...x }));
+    const plan = { style: "perDay", products, steps: [st("p0",40,1,5), st("p1",15,1,5), st("p2",7.5,1,5), st("p3",3,1,5)] };
+    expectEq(E.validate(plan), []);
+    expectEq(E.calculate(plan).totalText, "10 × 20 mg tablets (Apo-Prednisone), 15 × 5 mg tablets (Apo-Prednisone), 15 × 2.5 mg tablets (Apo-Prednisone), 15 × 1 mg tablets (Apo-Prednisone)");
+    ok(!/Apo-Prednisone/.test(E.calculate(plan).sig), "the sig does not repeat a name all the products share");
+    const half = { ...plan, steps: [st("p1",2.5,1,1)] };
+    ok(/can't be given with whole tablets only/.test(E.validate(half)[0].message), "half a 5 mg prednisone tablet refused");
   });
 
   // ---- Dates ----
