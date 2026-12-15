@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.1: page logic (form, results, PDF).
+// Medication Tapering Calculator v1.2: page logic (form, results, PDF).
 // Calculations are in taper-engine.js. Nothing entered leaves the browser.
 (function () {
   "use strict";
@@ -66,13 +66,18 @@
 
   function readForm() {
     const m = mode();
-    return { mode: m, tabletStrength: m === "variableStrength" ? NaN : num($("#tabletStrength")), steps: readSteps(m) };
+    return {
+      mode: m,
+      tabletStrength: m === "variableStrength" ? NaN : num($("#tabletStrength")),
+      steps: readSteps(m),
+      opts: { split: parseInt($("#splitTablets").value, 10) }
+    };
   }
 
   // ---- Messages beside the form (instead of alert pop-ups) ----
 
   function clearMessages() {
-    document.querySelectorAll(".tc-messages").forEach(box => { box.hidden = true; box.textContent = ""; });
+    document.querySelectorAll(".tc-messages, .tc-warnings").forEach(box => { box.hidden = true; box.textContent = ""; });
     document.querySelectorAll("#taperingCalculator .tc-invalid").forEach(el => {
       el.classList.remove("tc-invalid");
       el.removeAttribute("aria-invalid");
@@ -83,11 +88,15 @@
     if (problem.step === null) return problem.field === "tabletStrength" ? $("#tabletStrength") : null;
     const stepEl = stepEls(m)[problem.step];
     if (!stepEl) return null;
-    if (problem.pair !== null) return stepEl.querySelectorAll(".doseTimePair")[problem.pair]?.querySelector(".tc-dose") || null;
+    if (problem.pair !== null) {
+      const pair = stepEl.querySelectorAll(".doseTimePair")[problem.pair];
+      return pair ? pair.querySelector(problem.field === "time" ? ".tc-time" : ".tc-dose") : null;
+    }
+    if (problem.field === "pairs") return stepEl.querySelector(".tc-add-pair");
     return stepEl.querySelector(`.tc-${problem.field}`);
   }
 
-  function showMessages(box, messages, m, problems) {
+  function listInto(box, messages) {
     box.textContent = "";
     const list = document.createElement("ul");
     for (const text of messages) {
@@ -97,6 +106,18 @@
     }
     box.appendChild(list);
     box.hidden = false;
+  }
+
+  function clearResults() {
+    $("#totalTablets").textContent = "";
+    $("#totalDuration").textContent = "";
+    $("#sigResult").textContent = "";
+    $("#quantityNote").hidden = true;
+    $("#quantityNote").textContent = "";
+  }
+
+  function showMessages(box, messages, m, problems) {
+    listInto(box, messages);
     let first = null;
     for (const p of problems || []) {
       const field = fieldFor(m, p);
@@ -114,8 +135,9 @@
   function calculate() {
     clearMessages();
     const f = readForm();
-    const problems = E.validate(f.mode, f.tabletStrength, f.steps);
+    const problems = E.validate(f.mode, f.tabletStrength, f.steps, f.opts);
     if (problems.length) {
+      clearResults(); // never leave results from earlier inputs beside a problem
       showMessages($("#formMessages"), problems.map(p => p.message), f.mode, problems);
       return;
     }
@@ -123,6 +145,13 @@
     $("#totalTablets").textContent = r.totalText;
     $("#totalDuration").textContent = String(r.totalDuration);
     $("#sigResult").textContent = r.sig;
+    const note = $("#quantityNote");
+    note.textContent = r.notKeptText
+      ? `This assumes the rest of a split tablet is kept for a later dose. If it is thrown away: ${r.notKeptText}.`
+      : "";
+    note.hidden = !r.notKeptText;
+    const warn = E.warnings(f.mode, f.tabletStrength, f.steps);
+    if (warn.length) listInto($("#formWarnings"), warn);
   }
 
   // ---- PDF ----
@@ -130,7 +159,7 @@
   function downloadPDF() {
     clearMessages();
     const f = readForm();
-    const problems = E.validate(f.mode, f.tabletStrength, f.steps);
+    const problems = E.validate(f.mode, f.tabletStrength, f.steps, f.opts);
     const startDate = E.parseISODate($("#startDatePicker").value);
     const messages = problems.map(p => p.message);
     if (!startDate) messages.push("Select a valid start date.");
@@ -147,7 +176,7 @@
     createPDF(schedule, $("#medicationName").value.trim(), f.mode);
   }
 
-  // Same layout as v1.0: Date | Dose (mg) | Times per Day or Time of Day, one row per entry.
+  // Same layout as v1.0: Date | Dose | Times per Day or Time of Day, one row per entry.
   function createPDF(schedule, medicationName, m) {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF();
@@ -183,7 +212,7 @@
     const addColumnHeaders = () => {
       doc.setFontSize(12);
       doc.text("Date", dateColX, yOffset);
-      doc.text("Dose (mg)", doseColX, yOffset);
+      doc.text("Dose", doseColX, yOffset);
       doc.text(thirdHeader, thirdColX, yOffset);
       yOffset += lineHeight;
       doc.setFontSize(11);
@@ -205,7 +234,7 @@
       }
       doc.text(entry.date, dateColX, yOffset + lineHeight / 2);
       doc.text(entry.dosage, doseColX, yOffset + lineHeight / 2);
-      doc.text(m === "timeDosePairs" ? entry.timeOfDay : `${entry.frequency} per day`, thirdColX, yOffset + lineHeight / 2);
+      doc.text(m === "timeDosePairs" ? entry.timeOfDay : entry.frequency, thirdColX, yOffset + lineHeight / 2);
       yOffset += lineHeight;
       if (yOffset >= pageHeight - margin) {
         addPageNumber();
@@ -229,6 +258,7 @@
   function init() {
     $("#startDatePicker").value = todayISO();
     $("#calculatorType").addEventListener("change", showMode);
+    $("#splitTablets").addEventListener("change", clearMessages);
     $("#addTaperStepButton").addEventListener("click", addStep);
     $("#calculateButton").addEventListener("click", calculate);
     $("#downloadPDFButton").addEventListener("click", downloadPDF);

@@ -93,3 +93,20 @@ Correct. Wording: "Take 1 20mg tablet(s)" reads badly.
 | Last row | 17-01-2027: 5mg (1 x 5mg tablet), 2 times |
 
 Current behaviour is correct (the removed step is skipped). Keep as a regression test for the step-ID handling.
+
+---
+
+# v1.2 results for the same cases (15 Dec 2026)
+
+Tablets may be split into halves (the default). Quantities, durations and dates are unchanged from v1.0 for A, B, C and F; the wording is new. Checked by `tests/test.html` and `tests/app-test.html`.
+
+| Case | v1.2 total | v1.2 sig |
+|---|---|---|
+| A | 105 × 5 mg tablets | Take 8 tablets (40 mg) once a day for 5 days, then 6 tablets (30 mg) once a day for 5 days, then 4 tablets (20 mg) once a day for 5 days, then 2 tablets (10 mg) once a day for 5 days, then 1 tablet (5 mg) once a day for 5 days |
+| B | 35 × 5 mg tablets (42 if the rest of a split tablet is thrown away) | Take 2 tablets (10 mg) in the morning and 1 tablet (5 mg) at night for 7 days, then 1 tablet (5 mg) in the morning and ½ tablet (2.5 mg) at night for 7 days, then ½ tablet (2.5 mg) in the morning for 7 days |
+| C | 28 × 1 mg tablets, 14 × 5 mg tablets, 14 × 10 mg tablets, 14 × 20 mg tablets | Take 1 × 20 mg tablet (20 mg) once a day for 14 days, then 1 × 10 mg tablet (10 mg) once a day for 14 days, then 1 × 5 mg tablet (5 mg) once a day for 14 days, then 2 × 1 mg tablets (2 mg) once a day for 14 days |
+| D | refused | "Step 1: 3.4 mg is 0.34 of a 10 mg tablet, which can't be given with halves. Nearest doses that can be given: 5 mg. Or allow quarter tablets, or use another tablet strength (Variable Strength Taper)." |
+| E | refused | "Step 1: 5 mg is 0.33 of a 15 mg tablet, which can't be given with halves. Nearest doses that can be given: 7.5 mg. …" |
+| F | 42 × 5 mg tablets | Take 2 tablets (10 mg) twice a day for 7 days, then 1 tablet (5 mg) twice a day for 7 days |
+
+Schedule rows now read, for example, "40 mg (8 × 5 mg tablets)" with "once a day", and time-dose rows are in day order with capitalised times ("Morning", "Night").

@@ -8,12 +8,12 @@ Update this file at the end of **every** iteration: the status block, the phase 
 
 | | |
 |---|---|
-| **Current repo version** | **v1.1** (15 Dec 2026): same calculations as v1.0, restructured into the repo root, iframe embedding. v1.0 is in `archive/Tapering - Triple (v1.0)/`. |
+| **Current repo version** | **v1.2** (15 Dec 2026): v1.1 plus dose checks against tablet splitting, plain sig wording, split-tablet quantities and stricter checks. v1.0 is in `archive/Tapering - Triple (v1.0)/`. |
 | **Live version** | `Tapering - Triple`, confirmed from the dashboard download on 15 Dec 2026: same JavaScript, older CSS (no footer styles), `index.html` without the local asset lines. Snapshot in `archive/live-server-2026-12-15/`. |
 | **Plugin folder / shortcode** | `tapering-calculator` / `[tapering_calculator]` (legacy built-in entry; no `calculator.json`) |
-| **Current phase** | Phase 1 done (v1.1 built, tested, packaged; **not yet uploaded**). Phase 2 (correctness, v1.2) next. |
+| **Current phase** | Phase 2 done (v1.2 built, tested, packaged; **not yet uploaded**; v1.1 was never uploaded). Phase 3 (unified schedule and formulations, v1.5) next. |
 | **Last updated** | 15 Dec 2026 |
-| **Package** | `tapering-calculator-v1.1.zip` in the project files (from `dist/`, which git ignores). 12167 bytes, 8 files, SHA-256 `dcb5aa9cc122a51170128a35b5db51292b1d41f04452693811c2e7ba2826fa8b`. Built with the skill's `make-zip.ps1` (PowerShell 7 in the cloud session), no warnings. |
+| **Package** | `tapering-calculator-v1.2.zip` in the project files (from `dist/`, which git ignores). 14789 bytes, 8 files, SHA-256 `e4a685cb0dd1f251dcaf865d64a431dc297a5f790fefff50e591409de11c5d53`. Built with the skill's `make-zip.ps1`, no warnings. |
 
 ## Phase checklist
 
@@ -36,10 +36,10 @@ Status key: `[ ]` not started, `[~]` in progress, `[x]` done, `[-]` dropped (say
 - [ ] Uploaded by Jeremy and checked on the live page
 
 ### Phase 2: Correctness (v1.2)
-- [ ] Deliverability check (tablet fractions, liquid volume)
-- [ ] Sig formatted in every mode (no raw fractions)
-- [ ] Quantities count broken-tablet waste
-- [ ] Final-table validation (blank, zero, negative, deleted steps)
+- [x] Deliverability check: a "Tablets can be split into" setting (whole / halves, default / quarters); every dose must be a whole number of pieces, with the nearest doses that can be given. Liquids move to Phase 3 with formulations.
+- [x] Sig formatted in every mode: mg dose, ½ ¼ ¾, "at night", times of day in order, "1 day"
+- [x] Quantities: main count assumes the rest of a split tablet is kept; a second count shows the total if it is thrown away (v1.0's single count was already right for the kept case, so no "waste" was invented)
+- [x] Final-table validation: zero/negative values, whole days and times a day, empty or repeated dose-time pairs; old results cleared when inputs fail; a rise between steps or more than 4 times a day is a warning, not a block
 
 ### Phase 3: Unified schedule and formulations (v1.5)
 - [ ] One schedule model; modes become views
@@ -80,6 +80,7 @@ Add one row per iteration, newest last. Say what changed, what was verified, and
 | 1 | 15 Dec 2026 | v1.0 (unchanged) | Recorded Jeremy's answers to D1–D7 in the plan and this log. Handout may run to several pages (plan updated). No code changed. | Docs only. |
 | 2 | 15 Dec 2026 | v1.0 (unchanged) | **Phase 0.** Diffed the live server folder against the repo: JS identical, live CSS older (missing footer styles), live `index.html` is a full HTML document inserted inline and loads jsPDF from cdnjs. Moved Standard, Dual and Dose Time Pairs to `archive/` with a snapshot of the live folder. Rewrote README. Captured 6 reference cases from the running code; confirmed bugs D (0.34 of a tablet accepted) and E (raw fraction in sig, a third of a tablet accepted); no validation fired in any case. No calculator code changed. | Reference capture run twice with identical output. |
 | 3 | 15 Dec 2026 | **v1.1** | **Phase 1.** Calculator moved to the repo root: `index.html` (full page), `styles.css` (scoped), `taper-engine.js` (pure functions: validate, calculate, buildSchedule), `app.js` (form, messages, PDF). Iframe embedding per the calculators skill, keeping folder `tapering-calculator` and shortcode `tapering_calculator`. Problems now listed beside the form with the fields marked (no pop-ups); also checked before the PDF (v1.0 made a PDF from incomplete steps without warning); "Add at least one taper step" when there are none; a clear message if jsPDF fails to load. Each calculator type keeps its own steps when switching. PDF: same layout, page number now on every page (v1.0 only numbered the last). The Add/Calculate button colours that v1.0's CSS intended now apply. v1.0 moved to `archive/`. `.gitignore` for `dist/`. | Engine tests 21/21, page tests 13/13 (Playwright, Chromium). Reference cases A–F identical to v1.0. Mock WordPress page on a second origin with hostile theme styles (red labels, orange buttons): no style leakage either way, iframe height equals the document height at 1280 and 375 px, grows with steps (1204 → 2164 px) and shrinks back, no console errors. Real jsPDF 2.5.1 (from npm) produced the PDF inside the iframe. Zip built with `make-zip.ps1`: no warnings. |
+| 4 | 15 Dec 2026 | **v1.2** | **Phase 2.** Dose checks against a new "Tablets can be split into" setting (whole, halves by default, quarters): refused doses name the tablet fraction and the nearest doses that can be given (v1.0 accepted 0.34 of a 10 mg tablet). Sig rewritten: "Take 1½ tablets (7.5 mg) once a day for 5 days, then …", with ½ ¼ ¾, mg doses, "at night", times of day in day order; variable strength reads "1 × 20 mg tablet" or "½ of a 15 mg tablet". Totals read "105 × 5 mg tablets", strengths sorted; when tablets are split, a note gives the total if the rest of a split tablet is thrown away. Stricter checks: no zero or negative values, whole days and times a day, a dose-time step needs at least one pair and no repeated time; results from earlier inputs are cleared when a check fails. Warnings (results still shown): a daily dose higher than the step before; more than 4 times a day. PDF rows use the same wording ("40 mg (8 × 5 mg tablets)", "once a day", "Morning"); dose column header now "Dose". | Engine tests 34/34, page tests 17/17. Reference cases A, B, C, F: same quantities, durations and dates as v1.0, new wording; D and E refused (docs/REFERENCE-CASES.md, v1.2 section). Mock WordPress page at 1280 and 375 px: height follows content, no console errors. Real jsPDF: PDF text extracted with pdftotext shows ½ and × correctly. `make-zip.ps1`: no warnings. |
 
 ## Decisions on record
 
@@ -93,17 +94,18 @@ Add one row per iteration, newest last. Say what changed, what was verified, and
 | D6 | Table 46-1 vs primary sources | Derive from primary sources, cross-check Table 46-1, cite both | Jeremy, 15 Dec 2026 |
 | D7 | Medsafe WAND notification | Not notified as a medical device (fact recorded) | Jeremy, 15 Dec 2026 |
 
-## Verification (current, v1.1)
+## Verification (current, v1.2)
 
-- **Engine tests** (`tests/test.html`): 21/21 pass. They include reference cases A–F (exact v1.0 outputs), validation per field, date handling (month and leap-year ends, NZ daylight-saving change) and time-dose rows.
-- **Page tests** (`tests/app-test.html`): 13/13 pass. They drive the real form: reference cases A, B, C and F, messages and field marking, no pop-ups, mode switching keeps steps, label/field links, the PDF's content (through a recording stand-in for jsPDF), PDF blocked when incomplete, More Info toggle, version markers.
-- **Mock WordPress page** (second origin, theme styles that would clash): height handshake works at 1280 and 375 px, grows and shrinks; no leakage; no console errors; real jsPDF download works.
+- **Engine tests** (`tests/test.html`): 34/34 pass. They cover reference cases A–F, tablet-piece checks (whole, halves, quarters, nearest doses, decimal strengths without rounding errors, per-pair and per-step strengths), every final-table check, warnings, quantities (kept and thrown away, singular, strength order), wording (fractions, variable strength below one tablet, time-of-day order) and dates (month and leap-year ends, NZ daylight saving).
+- **Page tests** (`tests/app-test.html`): 17/17 pass. They drive the real form: reference cases A–D and F, the splitting setting, warnings shown without blocking, results cleared after a refused input, a dose-time step without pairs, messages and field marking, mode switching, labels, the PDF's content, PDF blocked when incomplete, version markers.
+- **Mock WordPress page** (second origin, clashing theme styles): height handshake works at 1280 and 375 px; no console errors. Real jsPDF output checked as text: ½ and × print correctly.
 - **Package**: `make-zip.ps1` reports no warnings.
 
-**Not verified:** the real theme, iOS Safari, a real upload, printing or opening the PDF on a phone. Tests were run in the cloud session (Chromium); not yet run on Jeremy's PC.
+**Not verified:** the real theme, iOS Safari, a real upload, opening the PDF on a phone. Tests were run in the cloud session (Chromium), not yet on Jeremy's PC.
 
-**Known limitations (v1.0 behaviour kept on purpose until Phase 2):** fractions of a tablet that cannot be cut are accepted (case D); the variable-strength sig prints unrounded counts (case E); quantities ignore broken-tablet waste. jsPDF still loads from cdnjs (removed in Phase 6).
+**Known limitations:** one splitting setting applies to every tablet in the taper (per-product settings come with formulations in Phase 3); no liquids yet; jsPDF still loads from cdnjs (removed in Phase 6); the PDF still has one row per day.
 
 ## Open items for Jeremy
 
-1. **Optional: upload v1.1** (`tapering-calculator-v1.1.zip`). Dashboard → Calculators → Installed calculators → choose the zip → under **This zip is for** pick **Update** for the tapering calculator → Upload → clear the page and CDN cache. Then check the /tapering/ page: the whole calculator shows with no inner scrollbar, and the PDF downloads. If anything is wrong: the row's **Versions → Restore**. Or wait and upload after Phase 2.
+1. **Optional: upload v1.2** (`tapering-calculator-v1.2.zip`; it replaces v1.1, which doesn't need uploading). Dashboard → Calculators → Installed calculators → choose the zip → under **This zip is for** pick **Update** for the tapering calculator → Upload → clear the page and CDN cache. Then check the /tapering/ page: the whole calculator shows with no inner scrollbar, and the PDF downloads. If anything is wrong: the row's **Versions → Restore**.
+2. **Check the default:** tablets can be split into **halves** unless the prescriber changes it. Say if you'd rather the default were whole tablets or quarters.

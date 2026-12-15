@@ -8,7 +8,7 @@ Live at https://www.jackofallorgans.com/tapering/ (shortcode `[tapering_calculat
 
 | Path | What it is |
 |---|---|
-| `index.html`, `styles.css`, `app.js` | The calculator page (v1.1). Runs inside an iframe on the site. |
+| `index.html`, `styles.css`, `app.js` | The calculator page (v1.2). Runs inside an iframe on the site. |
 | `taper-engine.js` | Calculations: pure functions, no page access. |
 | `wordpress.html`, `calculator.json`, `frame-height.js`, `wordpress-embed.js` | Website embedding (Medical Calculators plugin, iframe pattern with the frame-height handshake). |
 | `tests/test.html`, `tests/app-test.html` | Engine tests and page tests. Open them over http (see below). |

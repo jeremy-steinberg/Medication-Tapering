@@ -1,12 +1,13 @@
 <!DOCTYPE html>
+<!-- v1.2 (15 Dec 2026): every dose is checked against how far the tablets may be split (whole, halves or quarters; halves by default), with the nearest doses that can be given. Sig rewritten in plain wording with the mg dose and ½ ¼ ¾ (no raw fractions such as 0.3333). Quantities say what they assume about the rest of a split tablet. Stricter checks: no zero or negative values, whole days and whole times a day, no empty or repeated dose-time pairs; a rise between steps is pointed out without stopping the calculation. -->
 <!-- v1.1 (15 Dec 2026): same calculations as v1.0, restructured. Runs in an iframe on the site (wordpress.html, calculator.json, frame-height.js), so the theme and the calculator no longer restyle each other. Calculations moved to taper-engine.js with browser tests. Problems are shown beside the form instead of pop-ups, and changing the calculator type keeps the steps entered for each type. -->
 <!-- v1.0 (30 Nov 2025): "Tapering - Triple": standard, time-dose pairs and variable-strength tapers with a PDF schedule (now in archive/). -->
 <html lang="en-NZ">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Medication Tapering Calculator (v1.1)</title>
-  <link rel="stylesheet" href="styles.css?v=1.1">
+  <title>Medication Tapering Calculator (v1.2)</title>
+  <link rel="stylesheet" href="styles.css?v=1.2">
 </head>
 <body>
 <div id="taperingCalculator">
@@ -16,7 +17,7 @@
   </button>
 
   <div id="infoBar" hidden>
-    <p>Welcome to the Medication Tapering Calculator. This tool is designed to assist doctors in creating tapering schedules when prescribing. There are three tapering calculation methods: standard (fixed strength tablets and fixed dosing within each day), time-dose pairs (different dosing at different times of the day), and variable strength (different strength tablets across the schedule) tapers. Please ensure accurate input of medication strengths and dosages to generate a precise tapering plan. Remember, this calculator is a guide only.</p>
+    <p>Welcome to the Medication Tapering Calculator. This tool is designed to assist doctors in creating tapering schedules when prescribing. There are three tapering calculation methods: standard (fixed strength tablets and fixed dosing within each day), time-dose pairs (different dosing at different times of the day), and variable strength (different strength tablets across the schedule) tapers. Each dose is checked against how far the tablets may be split (whole, halves or quarters). Please ensure accurate input of medication strengths and dosages to generate a precise tapering plan. Remember, this calculator is a guide only.</p>
   </div>
 
   <form id="taperForm" novalidate>
@@ -32,6 +33,14 @@
       <input type="number" id="tabletStrength" inputmode="decimal" min="0" step="any">
     </div>
 
+    <label for="splitTablets">Tablets can be split into:</label>
+    <select id="splitTablets" class="tc-select" aria-describedby="splitHint">
+      <option value="1">Whole tablets only</option>
+      <option value="2" selected>Halves</option>
+      <option value="4">Quarters</option>
+    </select>
+    <p id="splitHint" class="tc-hint">Every dose must be a whole number of these pieces. Check that the product can be split (score line, not modified-release or enteric-coated).</p>
+
     <div id="taperScheduleDiv">
       <h3>Taper Schedule:</h3>
       <div class="tc-steps" data-mode="standard"></div>
@@ -41,12 +50,14 @@
 
     <button type="button" id="addTaperStepButton">Add Taper Step</button>
     <div id="formMessages" class="tc-messages" role="alert" aria-live="assertive" hidden></div>
+    <div id="formWarnings" class="tc-warnings" aria-live="polite" hidden></div>
     <button type="button" id="calculateButton">Calculate</button>
   </form>
 
   <div class="resultsBox" aria-live="polite">
     <h2>Results:</h2>
     <p>Total Tablets to Prescribe: <span id="totalTablets"></span></p>
+    <p id="quantityNote" class="tc-hint" hidden></p>
     <p>Total Duration of Taper: <span id="totalDuration"></span> days</p>
     <p>Sig: <span id="sigResult"></span></p>
   </div>
@@ -63,7 +74,7 @@
 
   <div id="calc_source">
     <p>Calculator written by Dr Jeremy Steinberg, GP, Auckland, <a href="https://www.jackofallorgans.com/contact" target="_top">contact</a> for suggestions.</p>
-    <p>Medication Tapering Calculator v1.1, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
+    <p>Medication Tapering Calculator v1.2, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
   </div>
 </div>
 
@@ -113,8 +124,8 @@
 </template>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="taper-engine.js?v=1.1"></script>
-<script src="app.js?v=1.1"></script>
-<script src="frame-height.js?v=1.1"></script>
+<script src="taper-engine.js?v=1.2"></script>
+<script src="app.js?v=1.2"></script>
+<script src="frame-height.js?v=1.2"></script>
 </body>
 </html>

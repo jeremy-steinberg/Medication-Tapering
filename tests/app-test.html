@@ -82,7 +82,9 @@
     type($("#tabletStrength"), 5);
     [[40,1,5],[30,1,5],[20,1,5],[10,1,5],[5,1,5]].forEach(s => addStd(...s));
     click("#calculateButton");
-    eq(out(), { total: "105", duration: "25", sig: "Take 8 tablet(s) once a day for 5 days; then 6 tablet(s) once a day for 5 days; then 4 tablet(s) once a day for 5 days; then 2 tablet(s) once a day for 5 days; then 1 tablet(s) once a day for 5 days" }, "results");
+    eq(out(), { total: "105 × 5 mg tablets", duration: "25", sig: "Take 8 tablets (40 mg) once a day for 5 days, then 6 tablets (30 mg) once a day for 5 days, then 4 tablets (20 mg) once a day for 5 days, then 2 tablets (10 mg) once a day for 5 days, then 1 tablet (5 mg) once a day for 5 days" }, "results");
+    ok($("#quantityNote").hidden, "no split-tablet note for whole tablets");
+    ok($("#formWarnings").hidden, "no warnings");
     eq(W.__alerts, [], "no pop-ups");
   });
 
@@ -90,7 +92,8 @@
     setMode("timeDosePairs"); type($("#tabletStrength"), 5);
     addTD(7, [[10,"morning"],[5,"night"]]); addTD(7, [[5,"morning"],[2.5,"night"]]); addTD(7, [[2.5,"morning"]]);
     click("#calculateButton");
-    eq(out(), { total: "35", duration: "21", sig: "Take 2 tablet(s) in the morning and 1 tablet(s) in the night for 7 days; then 1 tablet(s) in the morning and 0.5 tablet(s) in the night for 7 days; then 0.5 tablet(s) in the morning for 7 days" }, "results");
+    eq(out(), { total: "35 × 5 mg tablets", duration: "21", sig: "Take 2 tablets (10 mg) in the morning and 1 tablet (5 mg) at night for 7 days, then 1 tablet (5 mg) in the morning and ½ tablet (2.5 mg) at night for 7 days, then ½ tablet (2.5 mg) in the morning for 7 days" }, "results");
+    eq($("#quantityNote").textContent, "This assumes the rest of a split tablet is kept for a later dose. If it is thrown away: 42 × 5 mg tablets.", "split-tablet note");
   });
 
   await test("Reference case C through the form (shared strength hidden)", () => {
@@ -98,7 +101,7 @@
     ok($("#tabletStrengthContainer").hidden, "tablet strength hidden");
     [[20,1,14,20],[10,1,14,10],[5,1,14,5],[2,1,14,1]].forEach(([d,f,du,s]) => addStd(d,f,du,s));
     click("#calculateButton");
-    eq(out().total, "28 tablet(s) of 1mg; 14 tablet(s) of 5mg; 14 tablet(s) of 10mg; 14 tablet(s) of 20mg", "total");
+    eq(out().total, "28 × 1 mg tablets, 14 × 5 mg tablets, 14 × 10 mg tablets, 14 × 20 mg tablets", "total");
     eq(out().duration, "56", "duration");
   });
 
@@ -107,7 +110,7 @@
     addStd(10,2,7); const mid = addStd(7.5,2,7); addStd(5,2,7);
     click(mid.querySelector(".tc-remove-step"));
     click("#calculateButton");
-    eq(out(), { total: "42", duration: "14", sig: "Take 2 tablet(s) twice a day for 7 days; then 1 tablet(s) twice a day for 7 days" }, "results");
+    eq(out(), { total: "42 × 5 mg tablets", duration: "14", sig: "Take 2 tablets (10 mg) twice a day for 7 days, then 1 tablet (5 mg) twice a day for 7 days" }, "results");
   });
 
   await test("Problems are listed beside the form and the fields marked, with no pop-up", () => {
@@ -122,6 +125,45 @@
     eq(out().total, "", "no result shown");
     type($("#tabletStrength"), 5);
     ok(!$("#tabletStrength").classList.contains("tc-invalid"), "mark cleared when corrected");
+  });
+
+  await test("Reference case D: a dose that can't be given is refused, and earlier results are cleared", () => {
+    type($("#tabletStrength"), 10); addStd(5,1,14);
+    click("#calculateButton");
+    eq(out().total, "7 × 10 mg tablets", "first result");
+    type(visibleSteps()[0].querySelector(".tc-dose"), 3.4);
+    click("#calculateButton");
+    eq(out(), { total: "", duration: "", sig: "" }, "old result cleared");
+    ok(/3\.4 mg is 0\.34 of a 10 mg tablet, which can't be given with halves\. Nearest doses that can be given: 5 mg/.test($("#formMessages").textContent), $("#formMessages").textContent);
+    ok(visibleSteps()[0].querySelector(".tc-dose").classList.contains("tc-invalid"), "dose marked");
+  });
+
+  await test("Tablet splitting setting: whole tablets refuse ½, quarters allow ¼", () => {
+    type($("#tabletStrength"), 5); addStd(1.25,1,4);
+    click("#calculateButton");
+    ok(!$("#formMessages").hidden, "refused with halves (default)");
+    $("#splitTablets").value = "4"; $("#splitTablets").dispatchEvent(new W.Event("change", { bubbles: true }));
+    ok($("#formMessages").hidden, "message cleared when the setting changes");
+    click("#calculateButton");
+    eq(out().sig, "Take ¼ tablet (1.25 mg) once a day for 4 days", "quarters allowed");
+    $("#splitTablets").value = "1"; type(visibleSteps()[0].querySelector(".tc-dose"), 2.5);
+    click("#calculateButton");
+    ok(/can't be given with whole tablets only/.test($("#formMessages").textContent), "whole only");
+  });
+
+  await test("A rise between steps is pointed out but the results still show", () => {
+    type($("#tabletStrength"), 5); addStd(10,1,5); addStd(20,1,5);
+    click("#calculateButton");
+    eq(out().total, "30 × 5 mg tablets", "results shown");
+    eq($$("#formWarnings li").map(li => li.textContent), ["Step 2 (20 mg a day) is higher than step 1 (10 mg a day). Check this is intended."], "warning");
+    ok($("#formMessages").hidden, "not a blocking message");
+  });
+
+  await test("Time-dose: a step with no pairs points at its Add button", () => {
+    setMode("timeDosePairs"); type($("#tabletStrength"), 5);
+    click("#addTaperStepButton"); type(visibleSteps()[0].querySelector(".tc-duration"), 3);
+    click("#calculateButton");
+    eq($$("#formMessages li").map(li => li.textContent), ["Step 1: add at least one dose-time pair."], "message");
   });
 
   await test("No steps: asks for one", () => {
@@ -161,8 +203,8 @@
     ok(pdf && pdf.saved === "tapering_schedule.pdf", "PDF saved");
     const t = pdf.texts.map(x => x.t);
     ok(t.includes("Medication Schedule") && t.includes("for Prednisone"), "title");
-    ok(t.includes("04-01-2027") && t.includes("40mg (8 x 5mg tablets)") && t.includes("1 time per day"), "first row");
-    ok(t.includes("28-01-2027") && t.includes("5mg (1 x 5mg tablet)"), "last row");
+    ok(t.includes("04-01-2027") && t.includes("40 mg (8 × 5 mg tablets)") && t.includes("once a day"), "first row");
+    ok(t.includes("28-01-2027") && t.includes("5 mg (1 × 5 mg tablet)"), "last row");
     eq(t.filter(x => /^\d\d-\d\d-\d{4}$/.test(x)).length, 25, "25 dated rows");
     ok(t.includes("Page 1"), "page number");
   });
@@ -194,8 +236,8 @@
     const d = new Date();
     const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     eq($("#startDatePicker").value, iso, "start date");
-    ok(/\(v1\.1\)/.test(D.title), "title version");
-    ok(/v1\.1, revised/.test($("#calc_source").textContent), "footer version");
+    ok(/\(v1\.2\)/.test(D.title), "title version");
+    ok(/v1\.2, revised/.test($("#calc_source").textContent), "footer version");
   });
 
   const failed = results.filter(r => !r.ok);
