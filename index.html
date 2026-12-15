@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v1.3 (15 Dec 2026): one schedule model. The three calculator types are replaced by a products list (tablets with their own splitting setting, capsules, liquids in mg/mL measured to a chosen step, or another formulation given "as labelled") and a dosing style (same dose a number of times a day, or set times of day). Each step can use any product, so a taper can go from tablets to a liquid. Switching dosing style keeps what was entered for both. Liquid doses print in mL, with a warning below 0.2 mL. -->
 <!-- v1.2 (15 Dec 2026): every dose is checked against how far the tablets may be split (whole, halves or quarters; halves by default), with the nearest doses that can be given. Sig rewritten in plain wording with the mg dose and ½ ¼ ¾ (no raw fractions such as 0.3333). Quantities say what they assume about the rest of a split tablet. Stricter checks: no zero or negative values, whole days and whole times a day, no empty or repeated dose-time pairs; a rise between steps is pointed out without stopping the calculation. -->
 <!-- v1.1 (15 Dec 2026): same calculations as v1.0, restructured. Runs in an iframe on the site (wordpress.html, calculator.json, frame-height.js), so the theme and the calculator no longer restyle each other. Calculations moved to taper-engine.js with browser tests. Problems are shown beside the form instead of pop-ups, and changing the calculator type keeps the steps entered for each type. -->
 <!-- v1.0 (30 Nov 2025): "Tapering - Triple": standard, time-dose pairs and variable-strength tapers with a PDF schedule (now in archive/). -->
@@ -6,8 +7,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Medication Tapering Calculator (v1.2)</title>
-  <link rel="stylesheet" href="styles.css?v=1.2">
+  <title>Medication Tapering Calculator (v1.3)</title>
+  <link rel="stylesheet" href="styles.css?v=1.3">
 </head>
 <body>
 <div id="taperingCalculator">
@@ -17,35 +18,26 @@
   </button>
 
   <div id="infoBar" hidden>
-    <p>Welcome to the Medication Tapering Calculator. This tool is designed to assist doctors in creating tapering schedules when prescribing. There are three tapering calculation methods: standard (fixed strength tablets and fixed dosing within each day), time-dose pairs (different dosing at different times of the day), and variable strength (different strength tablets across the schedule) tapers. Each dose is checked against how far the tablets may be split (whole, halves or quarters). Please ensure accurate input of medication strengths and dosages to generate a precise tapering plan. Remember, this calculator is a guide only.</p>
+    <p>Welcome to the Medication Tapering Calculator. This tool is designed to assist doctors in creating tapering schedules when prescribing.</p>
+    <p><strong>Products:</strong> list what will be dispensed. Tablets can be limited to whole tablets, halves or quarters; capsules are whole only; liquids are entered in mg/mL and measured to the step you choose (0.1 mL with a 1 mL oral syringe, for example); "other" covers compounded products, given in mg as labelled. With more than one product, each step picks its own, so a taper can move from a higher-strength tablet to a lower one, or on to a liquid for the last small doses.</p>
+    <p><strong>Dosing:</strong> the same dose a number of times a day, or different doses at set times of day. Doses are always entered in mg and are checked against the product chosen.</p>
+    <p>Please ensure accurate input of medication strengths and dosages to generate a precise tapering plan. Remember, this calculator is a guide only.</p>
   </div>
 
   <form id="taperForm" novalidate>
-    <label for="calculatorType">Calculator Type:</label>
-    <select id="calculatorType" class="tc-select">
-      <option value="standard">Standard</option>
-      <option value="timeDosePairs">Time-Dose Pairs</option>
-      <option value="variableStrength">Variable Strength Taper</option>
+    <h3>Products:</h3>
+    <div id="productList"></div>
+    <button type="button" id="addProductButton" class="tc-secondary">Add Product</button>
+
+    <label for="dosingStyle">Dosing:</label>
+    <select id="dosingStyle" class="tc-select">
+      <option value="perDay">Same dose, a number of times a day</option>
+      <option value="times">Different doses at set times of day</option>
     </select>
 
-    <div id="tabletStrengthContainer">
-      <label for="tabletStrength">Tablet Strength (mg):</label>
-      <input type="number" id="tabletStrength" inputmode="decimal" min="0" step="any">
-    </div>
-
-    <label for="splitTablets">Tablets can be split into:</label>
-    <select id="splitTablets" class="tc-select" aria-describedby="splitHint">
-      <option value="1">Whole tablets only</option>
-      <option value="2" selected>Halves</option>
-      <option value="4">Quarters</option>
-    </select>
-    <p id="splitHint" class="tc-hint">Every dose must be a whole number of these pieces. Check that the product can be split (score line, not modified-release or enteric-coated).</p>
-
-    <div id="taperScheduleDiv">
+    <div id="taperScheduleDiv" data-style="perDay" data-many="false">
       <h3>Taper Schedule:</h3>
-      <div class="tc-steps" data-mode="standard"></div>
-      <div class="tc-steps" data-mode="timeDosePairs" hidden></div>
-      <div class="tc-steps" data-mode="variableStrength" hidden></div>
+      <div id="stepList"></div>
     </div>
 
     <button type="button" id="addTaperStepButton">Add Taper Step</button>
@@ -74,37 +66,56 @@
 
   <div id="calc_source">
     <p>Calculator written by Dr Jeremy Steinberg, GP, Auckland, <a href="https://www.jackofallorgans.com/contact" target="_top">contact</a> for suggestions.</p>
-    <p>Medication Tapering Calculator v1.2, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
+    <p>Medication Tapering Calculator v1.3, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
   </div>
 </div>
 
-<template id="tplStandard">
-  <div class="taperStep">
-    <div class="input-group"><label>Dose (mg):</label><input type="number" class="tc-dose" inputmode="decimal" step="any"></div>
-    <div class="input-group"><label>Times per Day:</label><input type="number" class="tc-frequency" inputmode="numeric" step="any"></div>
-    <div class="input-group"><label>Duration (days):</label><input type="number" class="tc-duration" inputmode="numeric" step="any"></div>
-    <div class="input-group removeButtonContainer"><button type="button" class="tc-remove-step">Remove</button></div>
+<template id="tplProduct">
+  <div class="tc-product">
+    <div class="tc-product-head"><span class="tc-product-name"></span>
+      <button type="button" class="tc-remove-product tc-link">Remove</button></div>
+    <div class="tc-product-fields">
+      <div class="input-group"><label>Type:</label>
+        <select class="tc-type tc-select">
+          <option value="tablet">Tablet</option>
+          <option value="capsule">Capsule</option>
+          <option value="liquid">Liquid</option>
+          <option value="other">Other (compounded, as labelled)</option>
+        </select></div>
+      <div class="input-group tc-for-strength"><label>Strength (mg):</label><input type="number" class="tc-strength" inputmode="decimal" min="0" step="any"></div>
+      <div class="input-group tc-for-split"><label>Can be split into:</label>
+        <select class="tc-split tc-select">
+          <option value="1">Whole tablets only</option>
+          <option value="2" selected>Halves</option>
+          <option value="4">Quarters</option>
+        </select></div>
+      <div class="input-group tc-for-liquid"><label>Concentration (mg/mL):</label><input type="number" class="tc-concentration" inputmode="decimal" min="0" step="any"></div>
+      <div class="input-group tc-for-liquid"><label>Measure to:</label>
+        <select class="tc-measure tc-select">
+          <option value="0.05">0.05 mL</option>
+          <option value="0.1" selected>0.1 mL</option>
+          <option value="0.2">0.2 mL</option>
+          <option value="0.5">0.5 mL</option>
+          <option value="1">1 mL</option>
+        </select></div>
+      <div class="input-group"><label>Name (optional):</label><input type="text" class="tc-label" placeholder="e.g. Prednisone 5 mg"></div>
+    </div>
+    <p class="tc-hint tc-for-split">Check the tablet can be split (score line, not modified-release or enteric-coated).</p>
   </div>
 </template>
 
-<template id="tplVariable">
+<template id="tplStep">
   <div class="taperStep">
-    <div class="input-group"><label>Tablet Strength (mg):</label><input type="number" class="tc-strength" inputmode="decimal" step="any"></div>
-    <div class="input-group"><label>Dose (mg):</label><input type="number" class="tc-dose" inputmode="decimal" step="any"></div>
-    <div class="input-group"><label>Times per Day:</label><input type="number" class="tc-frequency" inputmode="numeric" step="any"></div>
+    <div class="tc-step-head"><span class="tc-step-name"></span></div>
+    <div class="input-group tc-for-many"><label>Product:</label><select class="tc-product-select tc-select"></select></div>
+    <div class="input-group tc-perday"><label>Dose (mg):</label><input type="number" class="tc-dose" inputmode="decimal" step="any"></div>
+    <div class="input-group tc-perday"><label>Times per Day:</label><input type="number" class="tc-frequency" inputmode="numeric" step="any"></div>
     <div class="input-group"><label>Duration (days):</label><input type="number" class="tc-duration" inputmode="numeric" step="any"></div>
-    <div class="input-group removeButtonContainer"><button type="button" class="tc-remove-step">Remove</button></div>
-  </div>
-</template>
-
-<template id="tplTimeDose">
-  <div class="taperStep">
-    <div class="input-group duration-input-group"><label>Duration (days):</label><input type="number" class="tc-duration" inputmode="numeric" step="any"></div>
-    <div class="tc-pairs-container">
+    <div class="tc-pairs-container tc-times">
       <div class="doseTimePairs"></div>
       <button type="button" class="tc-add-pair">Add Dose-Time Pair</button>
     </div>
-    <button type="button" class="tc-remove-step">Remove Taper Step</button>
+    <div class="removeButtonContainer"><button type="button" class="tc-remove-step">Remove Step</button></div>
   </div>
 </template>
 
@@ -124,8 +135,8 @@
 </template>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="taper-engine.js?v=1.2"></script>
-<script src="app.js?v=1.2"></script>
-<script src="frame-height.js?v=1.2"></script>
+<script src="taper-engine.js?v=1.3"></script>
+<script src="app.js?v=1.3"></script>
+<script src="frame-height.js?v=1.3"></script>
 </body>
 </html>

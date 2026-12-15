@@ -1,19 +1,19 @@
-// Medication Tapering Calculator v1.2: page logic (form, results, PDF).
+// Medication Tapering Calculator v1.3: page logic (products, steps, results, PDF).
 // Calculations are in taper-engine.js. Nothing entered leaves the browser.
 (function () {
   "use strict";
   const E = window.TaperEngine;
   const $ = sel => document.querySelector(sel);
+  const $$ = sel => Array.from(document.querySelectorAll(sel));
   let uid = 0;
+  let productSeq = 0;
 
-  const TEMPLATE = { standard: "#tplStandard", timeDosePairs: "#tplTimeDose", variableStrength: "#tplVariable" };
-
-  const mode = () => $("#calculatorType").value;
-  const stepsBox = m => document.querySelector(`.tc-steps[data-mode="${m}"]`);
-  const stepEls = m => Array.from(stepsBox(m).querySelectorAll(":scope > .taperStep"));
   const num = input => (input && input.value.trim() !== "" ? parseFloat(input.value) : NaN);
+  const style = () => $("#dosingStyle").value;
+  const productEls = () => $$("#productList > .tc-product");
+  const stepEls = () => $$("#stepList > .taperStep");
 
-  // Gives each label in a cloned template its own input id.
+  // Gives each label in a cloned template its own field id.
   function linkLabels(el) {
     el.querySelectorAll(".input-group").forEach(g => {
       const label = g.querySelector("label");
@@ -31,70 +31,122 @@
     return el;
   }
 
-  function addStep() {
-    stepsBox(mode()).appendChild(clone(TEMPLATE[mode()]));
-  }
+  // ---- Reading the form ----
 
-  function addPair(stepEl) {
-    stepEl.querySelector(".doseTimePairs").appendChild(clone("#tplPair"));
-  }
-
-  // Each calculator type keeps its own steps; switching only changes which are shown.
-  function showMode() {
-    const m = mode();
-    document.querySelectorAll(".tc-steps").forEach(box => { box.hidden = box.dataset.mode !== m; });
-    $("#tabletStrengthContainer").hidden = m === "variableStrength";
-    clearMessages();
-  }
-
-  function readSteps(m) {
-    return stepEls(m).map(el => {
-      if (m === "timeDosePairs") {
-        return {
-          duration: num(el.querySelector(".tc-duration")),
-          pairs: Array.from(el.querySelectorAll(".doseTimePair")).map(p => ({
-            dose: num(p.querySelector(".tc-dose")),
-            time: p.querySelector(".tc-time").value
-          }))
-        };
-      }
-      const s = { dose: num(el.querySelector(".tc-dose")), frequency: num(el.querySelector(".tc-frequency")), duration: num(el.querySelector(".tc-duration")) };
-      if (m === "variableStrength") s.strength = num(el.querySelector(".tc-strength"));
-      return s;
-    });
-  }
-
-  function readForm() {
-    const m = mode();
+  function readProduct(el) {
     return {
-      mode: m,
-      tabletStrength: m === "variableStrength" ? NaN : num($("#tabletStrength")),
-      steps: readSteps(m),
-      opts: { split: parseInt($("#splitTablets").value, 10) }
+      id: el.dataset.id,
+      type: el.querySelector(".tc-type").value,
+      strength: num(el.querySelector(".tc-strength")),
+      split: parseInt(el.querySelector(".tc-split").value, 10),
+      concentration: num(el.querySelector(".tc-concentration")),
+      measure: parseFloat(el.querySelector(".tc-measure").value),
+      label: el.querySelector(".tc-label").value
     };
   }
 
-  // ---- Messages beside the form (instead of alert pop-ups) ----
+  function readStep(el) {
+    return {
+      productId: el.querySelector(".tc-product-select").value,
+      dose: num(el.querySelector(":scope > .tc-perday .tc-dose")),
+      frequency: num(el.querySelector(".tc-frequency")),
+      duration: num(el.querySelector(".tc-duration")),
+      pairs: Array.from(el.querySelectorAll(".doseTimePair")).map(p => ({
+        dose: num(p.querySelector(".tc-dose")),
+        time: p.querySelector(".tc-time").value
+      }))
+    };
+  }
 
-  function clearMessages() {
-    document.querySelectorAll(".tc-messages, .tc-warnings").forEach(box => { box.hidden = true; box.textContent = ""; });
-    document.querySelectorAll("#taperingCalculator .tc-invalid").forEach(el => {
-      el.classList.remove("tc-invalid");
-      el.removeAttribute("aria-invalid");
+  function readPlan() {
+    return { style: style(), products: productEls().map(readProduct), steps: stepEls().map(readStep) };
+  }
+
+  // ---- Products ----
+
+  const productName = (el, i) => `Product ${i + 1}: ${E.describeProduct(readProduct(el))}`;
+
+  // Shows the fields for each product's type, renames products and refreshes every step's product list.
+  function refreshProducts() {
+    const els = productEls();
+    els.forEach((el, i) => {
+      const type = el.querySelector(".tc-type").value;
+      el.querySelectorAll(".tc-for-strength").forEach(x => { x.hidden = !(type === "tablet" || type === "capsule"); });
+      el.querySelectorAll(".tc-for-split").forEach(x => { x.hidden = type !== "tablet"; });
+      el.querySelectorAll(".tc-for-liquid").forEach(x => { x.hidden = type !== "liquid"; });
+      el.querySelector(".tc-strength").previousElementSibling.textContent = type === "capsule" ? "Capsule strength (mg):" : "Tablet strength (mg):";
+      el.querySelector(".tc-product-name").textContent = productName(el, i);
+      el.querySelector(".tc-remove-product").hidden = els.length < 2;
     });
+    const options = els.map((el, i) => ({ id: el.dataset.id, text: productName(el, i) }));
+    for (const sel of $$(".tc-product-select")) {
+      const keep = sel.value;
+      sel.textContent = "";
+      for (const o of options) sel.add(new Option(o.text, o.id));
+      sel.value = options.some(o => o.id === keep) ? keep : options[0].id;
+    }
+    $("#taperScheduleDiv").dataset.many = String(els.length > 1);
   }
 
-  function fieldFor(m, problem) {
-    if (problem.step === null) return problem.field === "tabletStrength" ? $("#tabletStrength") : null;
-    const stepEl = stepEls(m)[problem.step];
-    if (!stepEl) return null;
-    if (problem.pair !== null) {
-      const pair = stepEl.querySelectorAll(".doseTimePair")[problem.pair];
-      return pair ? pair.querySelector(problem.field === "time" ? ".tc-time" : ".tc-dose") : null;
-    }
-    if (problem.field === "pairs") return stepEl.querySelector(".tc-add-pair");
-    return stepEl.querySelector(`.tc-${problem.field}`);
+  // values: { type, strength, split, concentration, measure, label } (any may be left out).
+  function addProduct(values) {
+    const el = clone("#tplProduct");
+    el.dataset.id = `p${++productSeq}`;
+    const v = values || {};
+    const set = (cls, x) => { if (x !== undefined) el.querySelector(cls).value = String(x); };
+    set(".tc-type", v.type); set(".tc-strength", v.strength); set(".tc-split", v.split);
+    set(".tc-concentration", v.concentration); set(".tc-measure", v.measure); set(".tc-label", v.label);
+    $("#productList").appendChild(el);
+    refreshProducts();
+    return el;
   }
+
+  function removeProduct(el) {
+    const id = el.dataset.id;
+    const users = stepEls().map((s, i) => (s.querySelector(".tc-product-select").value === id ? i + 1 : 0)).filter(Boolean);
+    if (users.length) {
+      const index = productEls().indexOf(el) + 1;
+      listInto($("#formMessages"), [`Product ${index} is used by step${users.length > 1 ? "s" : ""} ${users.join(", ")}. Choose another product for ${users.length > 1 ? "those steps" : "that step"} first.`]);
+      return;
+    }
+    el.remove();
+    refreshProducts();
+  }
+
+  // ---- Steps ----
+
+  function renumberSteps() {
+    stepEls().forEach((el, i) => { el.querySelector(".tc-step-name").textContent = `Step ${i + 1}`; });
+  }
+
+  function addStep() {
+    const el = clone("#tplStep");
+    const last = stepEls().pop();
+    $("#stepList").appendChild(el);
+    refreshProducts();
+    // A new step uses the product of the step before it.
+    if (last) el.querySelector(".tc-product-select").value = last.querySelector(".tc-product-select").value;
+    if (style() === "times") addPair(el);
+    renumberSteps();
+    return el;
+  }
+
+  function addPair(stepEl) {
+    const el = clone("#tplPair");
+    stepEl.querySelector(".doseTimePairs").appendChild(el);
+    return el;
+  }
+
+  // Both kinds of dose fields stay in every step; the style only decides which are shown and read.
+  function showStyle() {
+    $("#taperScheduleDiv").dataset.style = style();
+    if (style() === "times") {
+      for (const s of stepEls()) if (!s.querySelector(".doseTimePair")) addPair(s);
+    }
+    clearMessages();
+  }
+
+  // ---- Messages beside the form (no alert pop-ups) ----
 
   function listInto(box, messages) {
     box.textContent = "";
@@ -108,6 +160,14 @@
     box.hidden = false;
   }
 
+  function clearMessages() {
+    $$(".tc-messages, .tc-warnings").forEach(box => { box.hidden = true; box.textContent = ""; });
+    $$("#taperingCalculator .tc-invalid").forEach(el => {
+      el.classList.remove("tc-invalid");
+      el.removeAttribute("aria-invalid");
+    });
+  }
+
   function clearResults() {
     $("#totalTablets").textContent = "";
     $("#totalDuration").textContent = "";
@@ -116,32 +176,50 @@
     $("#quantityNote").textContent = "";
   }
 
-  function showMessages(box, messages, m, problems) {
+  function fieldFor(problem) {
+    if (problem.product !== null && problem.product !== undefined) {
+      const el = productEls()[problem.product];
+      return el ? el.querySelector(`.tc-${problem.field}`) : null;
+    }
+    if (problem.step === null) return problem.field === "products" ? $("#addProductButton") : null;
+    const stepEl = stepEls()[problem.step];
+    if (!stepEl) return null;
+    if (problem.pair !== null) {
+      const pair = stepEl.querySelectorAll(".doseTimePair")[problem.pair];
+      return pair ? pair.querySelector(problem.field === "time" ? ".tc-time" : ".tc-dose") : null;
+    }
+    if (problem.field === "pairs") return stepEl.querySelector(".tc-add-pair");
+    if (problem.field === "product") return stepEl.querySelector(".tc-product-select");
+    if (problem.field === "dose") return stepEl.querySelector(":scope > .tc-perday .tc-dose");
+    return stepEl.querySelector(`.tc-${problem.field}`);
+  }
+
+  function showMessages(box, messages, problems) {
     listInto(box, messages);
     let first = null;
     for (const p of problems || []) {
-      const field = fieldFor(m, p);
+      const field = fieldFor(p);
       if (field) {
         field.classList.add("tc-invalid");
         field.setAttribute("aria-invalid", "true");
         first = first || field;
       }
     }
-    if (first) first.focus({ preventScroll: false });
+    if (first) first.focus();
   }
 
   // ---- Calculate ----
 
   function calculate() {
     clearMessages();
-    const f = readForm();
-    const problems = E.validate(f.mode, f.tabletStrength, f.steps, f.opts);
+    const plan = readPlan();
+    const problems = E.validate(plan);
     if (problems.length) {
       clearResults(); // never leave results from earlier inputs beside a problem
-      showMessages($("#formMessages"), problems.map(p => p.message), f.mode, problems);
+      showMessages($("#formMessages"), problems.map(p => p.message), problems);
       return;
     }
-    const r = E.calculate(f.mode, f.tabletStrength, f.steps);
+    const r = E.calculate(plan);
     $("#totalTablets").textContent = r.totalText;
     $("#totalDuration").textContent = String(r.totalDuration);
     $("#sigResult").textContent = r.sig;
@@ -150,7 +228,7 @@
       ? `This assumes the rest of a split tablet is kept for a later dose. If it is thrown away: ${r.notKeptText}.`
       : "";
     note.hidden = !r.notKeptText;
-    const warn = E.warnings(f.mode, f.tabletStrength, f.steps);
+    const warn = E.warnings(plan);
     if (warn.length) listInto($("#formWarnings"), warn);
   }
 
@@ -158,26 +236,25 @@
 
   function downloadPDF() {
     clearMessages();
-    const f = readForm();
-    const problems = E.validate(f.mode, f.tabletStrength, f.steps, f.opts);
+    const plan = readPlan();
+    const problems = E.validate(plan);
     const startDate = E.parseISODate($("#startDatePicker").value);
     const messages = problems.map(p => p.message);
     if (!startDate) messages.push("Select a valid start date.");
     if (messages.length) {
-      showMessages($("#pdfMessages"), messages, f.mode, problems);
+      showMessages($("#pdfMessages"), messages, problems);
       if (!startDate) $("#startDatePicker").classList.add("tc-invalid");
       return;
     }
     if (!window.jspdf) {
-      showMessages($("#pdfMessages"), ["The PDF library could not be loaded (it comes from cdnjs.cloudflare.com). Check the internet connection or network filter and reload the page."], f.mode, []);
+      showMessages($("#pdfMessages"), ["The PDF library could not be loaded (it comes from cdnjs.cloudflare.com). Check the internet connection or network filter and reload the page."], []);
       return;
     }
-    const schedule = E.buildSchedule(f.mode, f.tabletStrength, f.steps, startDate);
-    createPDF(schedule, $("#medicationName").value.trim(), f.mode);
+    createPDF(E.buildSchedule(plan, startDate), $("#medicationName").value.trim(), plan.style);
   }
 
-  // Same layout as v1.0: Date | Dose | Times per Day or Time of Day, one row per entry.
-  function createPDF(schedule, medicationName, m) {
+  // Date | Dose | Times per Day or Time of Day, one row per entry (as v1.0).
+  function createPDF(schedule, medicationName, dosingStyle) {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
@@ -187,9 +264,9 @@
     const headerHeight = 22;
     let yOffset = 30;
     const dateColX = margin;
-    const doseColX = pageWidth / 3;
-    const thirdColX = (2 * pageWidth) / 3;
-    const thirdHeader = m === "timeDosePairs" ? "Time of Day" : "Times per Day";
+    const doseColX = 44;
+    const thirdColX = 150;
+    const thirdHeader = dosingStyle === "times" ? "Time of Day" : "Times per Day";
 
     doc.setFont("Helvetica", "");
 
@@ -234,7 +311,7 @@
       }
       doc.text(entry.date, dateColX, yOffset + lineHeight / 2);
       doc.text(entry.dosage, doseColX, yOffset + lineHeight / 2);
-      doc.text(m === "timeDosePairs" ? entry.timeOfDay : entry.frequency, thirdColX, yOffset + lineHeight / 2);
+      doc.text(dosingStyle === "times" ? entry.timeOfDay : entry.frequency, thirdColX, yOffset + lineHeight / 2);
       yOffset += lineHeight;
       if (yOffset >= pageHeight - margin) {
         addPageNumber();
@@ -257,18 +334,28 @@
 
   function init() {
     $("#startDatePicker").value = todayISO();
-    $("#calculatorType").addEventListener("change", showMode);
-    $("#splitTablets").addEventListener("change", clearMessages);
+    addProduct({ type: "tablet" });
+
+    $("#dosingStyle").addEventListener("change", showStyle);
+    $("#addProductButton").addEventListener("click", () => addProduct({ type: "tablet" }));
     $("#addTaperStepButton").addEventListener("click", addStep);
     $("#calculateButton").addEventListener("click", calculate);
     $("#downloadPDFButton").addEventListener("click", downloadPDF);
     $("#taperForm").addEventListener("submit", e => { e.preventDefault(); calculate(); });
 
-    $("#taperScheduleDiv").addEventListener("click", e => {
+    $("#productList").addEventListener("click", e => {
+      const btn = e.target.closest(".tc-remove-product");
+      if (btn) removeProduct(btn.closest(".tc-product"));
+    });
+    // Product names in the step lists follow what is typed.
+    $("#productList").addEventListener("input", refreshProducts);
+    $("#productList").addEventListener("change", refreshProducts);
+
+    $("#stepList").addEventListener("click", e => {
       const btn = e.target.closest("button");
       if (!btn) return;
       const stepEl = btn.closest(".taperStep");
-      if (btn.classList.contains("tc-remove-step")) stepEl.remove();
+      if (btn.classList.contains("tc-remove-step")) { stepEl.remove(); renumberSteps(); }
       else if (btn.classList.contains("tc-add-pair")) addPair(stepEl);
       else if (btn.classList.contains("tc-remove-pair")) btn.closest(".doseTimePair").remove();
     });
@@ -288,8 +375,11 @@
       $("#infoToggle").classList.toggle("openButton", !bar.hidden);
     });
 
-    showMode();
+    showStyle();
   }
+
+  // For the page tests and later phases (generators fill the form through these).
+  window.TaperApp = { addProduct, addStep, addPair, readPlan, calculate, refreshProducts };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();

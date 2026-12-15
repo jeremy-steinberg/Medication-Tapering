@@ -1,46 +1,51 @@
-// Medication Tapering Calculator v1.2: calculation engine.
+// Medication Tapering Calculator v1.3: calculation engine.
 // Pure functions only: no DOM, no network, no storage. app.js reads the form, calls these and
 // shows the results; tests/test.html checks them directly.
 //
-// Steps, by mode (numbers, or NaN where a field was left blank):
-//   standard          { dose, frequency, duration }            one tablet strength for the whole taper
-//   variableStrength  { strength, dose, frequency, duration }  tablet strength chosen per step
-//   timeDosePairs     { duration, pairs: [{ dose, time }] }    time = morning | midday | evening | night
-// dose is mg per administration; frequency is administrations a day; duration is days.
-//
-// opts.split: how far a tablet may be divided: 1 (whole tablets only), 2 (halves, the default) or
-// 4 (quarters). Every dose must be a whole number of those pieces (v1.2; v1.0 accepted any fraction).
+// A plan is { style, products, steps }:
+//   style     "perDay": each step is one dose taken `frequency` times a day
+//             "times":  each step lists doses at set times of day
+//   products  [{ id, type, strength, concentration, split, measure, label }]
+//               type "tablet"  strength mg, split 1 | 2 | 4 (whole, halves, quarters)
+//                    "capsule" strength mg (whole capsules only)
+//                    "liquid"  concentration mg/mL, measure mL (smallest step a syringe gives, e.g. 0.1)
+//                    "other"   compounded or anything else: given in mg "as labelled", not checked
+//               label is optional free text (e.g. "Prednisone 5 mg"); otherwise one is made up
+//   steps     [{ productId, duration, dose, frequency, pairs: [{ dose, time }] }]
+//               dose is mg per administration, duration days; time = morning | midday | evening | night
+//               perDay uses dose and frequency; times uses pairs. Both may be present (the page keeps
+//               both so switching style loses nothing); only the one for the style is read.
+// Numbers are NaN where a field was left blank.
 (function (root) {
   "use strict";
 
-  const MODES = ["standard", "timeDosePairs", "variableStrength"];
+  const STYLES = ["perDay", "times"];
+  const TYPES = ["tablet", "capsule", "liquid", "other"];
   const SPLITS = [1, 2, 4];
   const TIMES = ["morning", "midday", "evening", "night"];
   const TIME_PHRASE = { morning: "in the morning", midday: "at midday", evening: "in the evening", night: "at night" };
   const TIME_LABEL = { morning: "Morning", midday: "Midday", evening: "Evening", night: "Night" };
   const SPLIT_WORDS = { 1: "whole tablets only", 2: "halves", 4: "quarters" };
+  const SMALL_VOLUME_ML = 0.2; // below this a dose is hard to measure accurately
   const EPS = 1e-6;
 
-  const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+  // ---- Formatting ----
 
-  // 1 to 10 as words; anything else as digits.
-  function numberToWords(num) {
-    return NUMBER_WORDS[num] || String(num);
-  }
+  const r6 = x => Math.round(x * 1e6) / 1e6; // drop floating-point noise (0.33999999999999997)
 
   // Up to 2 decimals without trailing zeros (1.5, 0.33, 2).
   function formatNumber(x) {
     return parseFloat(x.toFixed(2)).toString();
   }
-  const formatTablets = formatNumber; // v1.1 name, kept for callers
-
-  // "40 mg", "7.5 mg", "0.25 mg".
+  // mL to 3 decimals so 0.05 mL steps print exactly.
+  function formatMl(x) {
+    return `${parseFloat(x.toFixed(3))} mL`;
+  }
   function formatMg(x) {
     return `${formatNumber(x)} mg`;
   }
 
-  // Tablet counts in quarters as a number with a fraction sign: 2, 1½, ½, ¾, 2¼.
-  // Anything that is not a whole number of quarters falls back to 2 decimals.
+  // Counts in quarters as a number with a fraction sign: 2, 1½, ½, ¾, 2¼; otherwise 2 decimals.
   function formatPortion(count) {
     const quarters = Math.round(count * 4);
     if (Math.abs(count * 4 - quarters) > EPS) return formatNumber(count);
@@ -49,10 +54,7 @@
     return whole === 0 ? (frac || "0") : `${whole}${frac}`;
   }
 
-  // "tablet" up to 1, "tablets" above.
-  function tabletWord(count) {
-    return count > 1 + EPS ? "tablets" : "tablet";
-  }
+  const plural = (count, word) => (count > 1 + EPS ? `${word}s` : word);
 
   // DD-MM-YYYY, as on the v1.0 PDF.
   function formatDate(date) {
@@ -70,117 +72,171 @@
     return d;
   }
 
-  const isNum = x => typeof x === "number" && !Number.isNaN(x) && Number.isFinite(x);
+  const isNum = x => typeof x === "number" && Number.isFinite(x);
   const isWhole = x => isNum(x) && Math.abs(x - Math.round(x)) < EPS;
-  const splitOf = opts => (opts && SPLITS.includes(opts.split) ? opts.split : 2);
 
-  // Strength used by a step (the shared one unless variable strength).
-  const strengthOf = (mode, tabletStrength, step) => (mode === "variableStrength" ? step.strength : tabletStrength);
+  // ---- Products ----
 
-  // Administrations of one step as [{ dose, perDay, time }].
-  function doses(mode, step) {
-    if (mode === "timeDosePairs") return (step.pairs || []).map(p => ({ dose: p.dose, perDay: 1, time: p.time }));
-    return [{ dose: step.dose, perDay: step.frequency, time: null }];
+  // "5 mg tablet", "10 mg capsule", "2 mg/mL liquid", "other formulation" (or the label given).
+  function describeProduct(p) {
+    if (p.label && p.label.trim()) return p.label.trim();
+    if (p.type === "tablet") return isNum(p.strength) ? `${formatMg(p.strength)} tablet` : "tablet";
+    if (p.type === "capsule") return isNum(p.strength) ? `${formatMg(p.strength)} capsule` : "capsule";
+    if (p.type === "liquid") return isNum(p.concentration) ? `${formatNumber(p.concentration)} mg/mL liquid` : "liquid";
+    return "other formulation";
   }
 
-  // Can `dose` be given from `strength` tablets cut into `split` pieces? Returns null when it can,
-  // otherwise { count, below, above }: the tablet count and the nearest doses that can be given.
-  function undeliverable(dose, strength, split) {
-    const pieces = dose / strength * split;
+  function productProblems(products) {
+    const out = [];
+    const add = (index, field, message) => out.push({ product: index, step: null, pair: null, field, message });
+    if (!products.length) add(null, "products", "Add at least one product.");
+    products.forEach((p, i) => {
+      const n = `Product ${i + 1}`;
+      if (!TYPES.includes(p.type)) add(i, "type", `${n}: choose a type.`);
+      else if (p.type === "tablet" || p.type === "capsule") {
+        if (!isNum(p.strength)) add(i, "strength", `${n}: enter the ${p.type} strength.`);
+        else if (!(p.strength > 0)) add(i, "strength", `${n}: the strength must be greater than 0.`);
+        if (p.type === "tablet" && !SPLITS.includes(p.split)) add(i, "split", `${n}: choose how far the tablets can be split.`);
+      } else if (p.type === "liquid") {
+        if (!isNum(p.concentration)) add(i, "concentration", `${n}: enter the concentration (mg/mL).`);
+        else if (!(p.concentration > 0)) add(i, "concentration", `${n}: the concentration must be greater than 0.`);
+        if (!(isNum(p.measure) && p.measure > 0)) add(i, "measure", `${n}: choose the smallest volume that can be measured.`);
+      }
+    });
+    return out;
+  }
+
+  // Can `dose` mg be given with product p? null when it can, otherwise
+  // { unitsText, below, above }: what the dose comes to and the nearest doses that can be given.
+  function undeliverable(dose, p) {
+    if (p.type === "other") return null;
+    let unitMg; // mg in the smallest piece that can be given
+    let units;
+    if (p.type === "tablet") { unitMg = p.strength / p.split; units = `${formatNumber(dose / p.strength)} of a ${formatMg(p.strength)} tablet`; }
+    else if (p.type === "capsule") { unitMg = p.strength; units = `${formatNumber(dose / p.strength)} of a ${formatMg(p.strength)} capsule`; }
+    else { unitMg = p.concentration * p.measure; units = `${formatMl(r6(dose / p.concentration))} of ${formatNumber(p.concentration)} mg/mL liquid`; }
+    const pieces = dose / unitMg;
     if (Math.abs(pieces - Math.round(pieces)) < EPS && Math.round(pieces) >= 1) return null;
     const lo = Math.floor(pieces + EPS);
     const hi = Math.ceil(pieces - EPS);
-    const r6 = x => Math.round(x * 1e6) / 1e6; // drop floating-point noise (0.33999999999999997)
-    return {
-      count: r6(dose / strength),
-      below: lo >= 1 ? r6(lo / split * strength) : null,
-      above: r6(hi / split * strength)
-    };
+    return { unitsText: units, below: lo >= 1 ? r6(lo * unitMg) : null, above: r6(hi * unitMg) };
   }
 
-  function deliveryMessage(prefix, dose, strength, split, u) {
+  function deliveryMessage(prefix, dose, p, u) {
     const near = [u.below, u.above].filter(x => x !== null).map(formatMg).join(" or ");
+    let why;
     const options = [];
-    if (split < 4) options.push("allow quarter tablets");
-    options.push("use another tablet strength (Variable Strength Taper)");
-    return `${prefix}: ${formatMg(dose)} is ${formatNumber(u.count)} of a ${formatMg(strength)} tablet, which can't be given with ${SPLIT_WORDS[split]}. Nearest doses that can be given: ${near}. Or ${options.join(", or ")}.`;
+    if (p.type === "tablet") {
+      why = `which can't be given with ${SPLIT_WORDS[p.split]}`;
+      if (p.split < 4) options.push("allow smaller pieces for this product");
+    } else if (p.type === "capsule") {
+      why = "and capsules can't be divided";
+    } else {
+      why = `which can't be measured in ${formatMl(p.measure)} steps`;
+      options.push("choose a finer measuring step or a weaker liquid");
+    }
+    options.push("add another product for this step");
+    return `${prefix}: ${formatMg(dose)} is ${u.unitsText}, ${why}. Nearest doses that can be given: ${near}. Or ${options.join(", or ")}.`;
   }
 
-  // Problems that stop a calculation. Each is { step, pair, field, message }; step and pair are
-  // 0-based indexes into the steps given, or null for the whole form.
-  function validate(mode, tabletStrength, steps, opts) {
+  // ---- Steps ----
+
+  // Administrations of one step as [{ dose, perDay, time }].
+  function doses(style, step) {
+    if (style === "times") return (step.pairs || []).map(p => ({ dose: p.dose, perDay: 1, time: p.time }));
+    return [{ dose: step.dose, perDay: step.frequency, time: null }];
+  }
+
+  const productIndex = (plan, id) => plan.products.findIndex(p => p.id === id);
+
+  // Problems that stop a calculation: { product, step, pair, field, message } with 0-based indexes
+  // (null where they do not apply).
+  function validate(plan) {
     const problems = [];
-    const add = (step, pair, field, message) => problems.push({ step, pair, field, message });
-    const split = splitOf(opts);
-    if (!MODES.includes(mode)) {
-      add(null, null, "mode", "Choose a calculator type.");
+    const add = (step, pair, field, message) => problems.push({ product: null, step, pair, field, message });
+    const { style, products, steps } = plan;
+    if (!STYLES.includes(style)) {
+      add(null, null, "style", "Choose how the doses are given.");
       return problems;
     }
-    const sharedOk = mode === "variableStrength" || (isNum(tabletStrength) && tabletStrength > 0);
-    if (!sharedOk) add(null, null, "tabletStrength", "Enter a tablet strength greater than 0.");
+    const pp = productProblems(products);
+    problems.push(...pp);
+    const badProduct = new Set(pp.map(x => x.product));
     if (!steps.length) add(null, null, "steps", "Add at least one taper step.");
 
     steps.forEach((s, i) => {
       const n = `Step ${i + 1}`;
       let stepOk = true;
+      const pi = productIndex(plan, s.productId);
+      if (pi < 0) { add(i, null, "product", `${n}: choose a product.`); stepOk = false; }
       const need = (field, label, ok, rule) => {
         if (!isNum(s[field])) { add(i, null, field, `${n}: enter the ${label}.`); stepOk = false; }
         else if (!ok(s[field])) { add(i, null, field, `${n}: the ${label} ${rule}.`); stepOk = false; }
       };
-      if (mode === "variableStrength") need("strength", "tablet strength", x => x > 0, "must be greater than 0");
-      if (mode !== "timeDosePairs") {
+      if (style === "perDay") {
         need("dose", "dose", x => x > 0, "must be greater than 0");
         need("frequency", "times per day", x => x >= 1 && isWhole(x), "must be a whole number, 1 or more");
       }
       need("duration", "duration", x => x >= 1 && isWhole(x), "must be a whole number of days, 1 or more");
 
-      if (mode === "timeDosePairs") {
+      if (style === "times") {
         const pairs = s.pairs || [];
         if (!pairs.length) { add(i, null, "pairs", `${n}: add at least one dose-time pair.`); stepOk = false; }
-        const seen = {};
+        const seen = new Set();
         pairs.forEach((p, j) => {
           const pn = `${n}, dose-time pair ${j + 1}`;
           if (!isNum(p.dose)) { add(i, j, "dose", `${pn}: enter the dose.`); stepOk = false; }
           else if (!(p.dose > 0)) { add(i, j, "dose", `${pn}: the dose must be greater than 0.`); stepOk = false; }
-          if (seen[p.time] !== undefined) {
-            add(i, j, "time", `${n} has two ${p.time} doses: combine them into one.`);
-            stepOk = false;
-          }
-          seen[p.time] = j;
+          if (seen.has(p.time)) { add(i, j, "time", `${n} has two ${p.time} doses: combine them into one.`); stepOk = false; }
+          seen.add(p.time);
         });
       }
 
-      // Only check tablet pieces once the numbers themselves are sound.
-      const strength = strengthOf(mode, tabletStrength, s);
-      if (stepOk && (mode === "variableStrength" || sharedOk)) {
-        if (mode === "timeDosePairs") {
-          (s.pairs || []).forEach((p, j) => {
-            const u = undeliverable(p.dose, strength, split);
-            if (u) add(i, j, "dose", deliveryMessage(`${n}, ${p.time} dose`, p.dose, strength, split, u));
-          });
-        } else {
-          const u = undeliverable(s.dose, strength, split);
-          if (u) add(i, null, "dose", deliveryMessage(n, s.dose, strength, split, u));
-        }
+      // Only check what can be given once the numbers and the product are sound.
+      if (!stepOk || badProduct.has(pi)) return;
+      const product = products[pi];
+      if (style === "times") {
+        (s.pairs || []).forEach((p, j) => {
+          const u = undeliverable(p.dose, product);
+          if (u) add(i, j, "dose", deliveryMessage(`${n}, ${p.time} dose`, p.dose, product, u));
+        });
+      } else {
+        const u = undeliverable(s.dose, product);
+        if (u) add(i, null, "dose", deliveryMessage(n, s.dose, product, u));
       }
     });
     return problems;
   }
 
-  // Things worth a second look that do not stop the calculation (call after validate passes).
-  function warnings(mode, tabletStrength, steps) {
+  // Worth a second look but not stopping the calculation (call after validate passes).
+  function warnings(plan) {
     const out = [];
     let prev = null;
-    steps.forEach((s, i) => {
-      const daily = doses(mode, s).reduce((sum, d) => sum + d.dose * d.perDay, 0);
+    let otherNoted = false;
+    plan.steps.forEach((s, i) => {
+      const ds = doses(plan.style, s);
+      const daily = ds.reduce((sum, d) => sum + d.dose * d.perDay, 0);
       if (prev !== null && daily > prev + EPS) {
         out.push(`Step ${i + 1} (${formatMg(daily)} a day) is higher than step ${i} (${formatMg(prev)} a day). Check this is intended.`);
       }
-      if (mode !== "timeDosePairs" && s.frequency > 4) out.push(`Step ${i + 1} is ${s.frequency} times a day. Check this is intended.`);
+      if (plan.style === "perDay" && s.frequency > 4) out.push(`Step ${i + 1} is ${s.frequency} times a day. Check this is intended.`);
+      const p = plan.products[productIndex(plan, s.productId)];
+      if (p && p.type === "liquid") {
+        const smallest = Math.min(...ds.map(d => d.dose / p.concentration));
+        if (smallest < SMALL_VOLUME_ML - EPS) {
+          out.push(`Step ${i + 1}: ${formatMl(r6(smallest))} is hard to measure accurately. Consider a weaker liquid, or a 1 mL oral syringe and a check of the technique.`);
+        }
+      }
+      if (p && p.type === "other" && !otherNoted) {
+        otherNoted = true;
+        out.push("Other formulation: doses are printed in mg \"as labelled\" and are not checked against a product. Confirm the pharmacy can make them.");
+      }
       prev = daily;
     });
     return out;
   }
+
+  // ---- Wording ----
 
   function frequencyWords(frequency) {
     if (frequency === 1) return "once a day";
@@ -188,77 +244,120 @@
     return `${frequency} times a day`;
   }
 
-  // "2 tablets", "½ tablet" (one strength) or "1 × 20 mg tablet", "½ of a 15 mg tablet" (variable).
-  function portionPhrase(count, strength, showStrength) {
-    if (!showStrength) return `${formatPortion(count)} ${tabletWord(count)}`;
-    if (count < 1 - EPS) return `${formatPortion(count)} of a ${formatMg(strength)} tablet`;
-    return `${formatPortion(count)} × ${formatMg(strength)} ${tabletWord(count)}`;
-  }
-
   const dayWords = n => `${n} ${n === 1 ? "day" : "days"}`;
 
-  // Totals and sig for valid steps (call validate first).
-  //   tablets        [{ strength, kept, notKept }] by strength, ascending. kept assumes the rest of
-  //                  a split tablet is used for a later dose; notKept assumes it is thrown away.
-  //   totalText      the "Total Tablets to Prescribe" line
-  //   notKeptText    the same if split pieces are not kept, or "" when that makes no difference
+  // What one dose is, in the product's units. many = more than one product in the plan, so the
+  // strength or concentration has to be named.
+  function amountPhrase(dose, p, many) {
+    if (p.type === "tablet" || p.type === "capsule") {
+      const count = dose / p.strength;
+      if (!many) return `${formatPortion(count)} ${plural(count, p.type)}`;
+      if (count < 1 - EPS) return `${formatPortion(count)} of a ${formatMg(p.strength)} ${p.type}`;
+      return `${formatPortion(count)} × ${formatMg(p.strength)} ${plural(count, p.type)}`;
+    }
+    if (p.type === "liquid") {
+      const ml = formatMl(r6(dose / p.concentration));
+      return many ? `${ml} of the ${formatNumber(p.concentration)} mg/mL liquid` : ml;
+    }
+    return null; // other: the mg dose is the instruction
+  }
+
+  // "1½ tablets (7.5 mg)", "2.5 mL (5 mg)", "3.4 mg (as labelled)".
+  function dosePhrase(dose, p, many) {
+    const amount = amountPhrase(dose, p, many);
+    if (amount) return `${amount} (${formatMg(dose)})`;
+    const name = p.label && p.label.trim() ? `, ${p.label.trim()}` : "";
+    return `${formatMg(dose)} (as labelled${name})`;
+  }
+
+  // Schedule wording: "7.5 mg (1½ × 5 mg tablets)", "5 mg (2.5 mL of 2 mg/mL liquid)", "3.4 mg (as labelled)".
+  function scheduleDosage(dose, p) {
+    if (p.type === "tablet" || p.type === "capsule") {
+      const count = dose / p.strength;
+      return `${formatMg(dose)} (${formatPortion(count)} × ${formatMg(p.strength)} ${plural(count, p.type)})`;
+    }
+    if (p.type === "liquid") return `${formatMg(dose)} (${formatMl(r6(dose / p.concentration))} of ${formatNumber(p.concentration)} mg/mL liquid)`;
+    return `${formatMg(dose)} (as labelled)`;
+  }
+
+  // ---- Results ----
+
+  // Totals and sig for a valid plan (call validate first).
+  //   quantities     [{ productId, text, notKeptText }] in the order of the products list, only for
+  //                  products the steps use. notKeptText is set when it differs: the total if the
+  //                  rest of a split tablet is thrown away instead of kept for a later dose.
+  //   totalText      every quantity joined with ", "
+  //   notKeptText    the same with thrown-away pieces, or "" when that makes no difference
   //   totalDuration  days
   //   sig            the instructions, steps joined with ", then "
-  function calculate(mode, tabletStrength, steps) {
-    const byStrength = new Map();
+  function calculate(plan) {
+    const { style, products, steps } = plan;
+    const used = new Set(steps.map(s => s.productId));
+    const many = used.size > 1;
+    const sums = new Map(products.map(p => [p.id, { exact: 0, notKept: 0, mg: 0 }]));
     let totalDuration = 0;
     const sig = [];
-    const showStrength = mode === "variableStrength";
 
     steps.forEach((s, i) => {
       totalDuration += s.duration;
-      const strength = strengthOf(mode, tabletStrength, s);
-      const t = byStrength.get(strength) || { exact: 0, notKept: 0 };
-      const ds = doses(mode, s);
+      const p = products[productIndex(plan, s.productId)];
+      const t = sums.get(p.id);
+      const ds = doses(style, s);
       for (const d of ds) {
-        const count = d.dose / strength;
-        t.exact += count * d.perDay * s.duration;
-        t.notKept += Math.ceil(count - EPS) * d.perDay * s.duration;
+        const n = d.perDay * s.duration;
+        t.mg += d.dose * n;
+        if (p.type === "tablet" || p.type === "capsule") {
+          const count = d.dose / p.strength;
+          t.exact += count * n;
+          t.notKept += Math.ceil(count - EPS) * n;
+        } else if (p.type === "liquid") {
+          t.exact += d.dose / p.concentration * n;
+        }
       }
-      byStrength.set(strength, t);
-
       const take = i === 0 ? "Take" : "then";
-      if (mode === "timeDosePairs") {
+      if (style === "times") {
         const parts = ds.slice().sort((a, b) => TIMES.indexOf(a.time) - TIMES.indexOf(b.time))
-          .map(d => `${portionPhrase(d.dose / strength, strength, false)} (${formatMg(d.dose)}) ${TIME_PHRASE[d.time] || `in the ${d.time}`}`);
+          .map(d => `${dosePhrase(d.dose, p, many)} ${TIME_PHRASE[d.time] || `in the ${d.time}`}`);
         sig.push(`${take} ${parts.join(" and ")} for ${dayWords(s.duration)}`);
       } else {
-        sig.push(`${take} ${portionPhrase(s.dose / strength, strength, showStrength)} (${formatMg(s.dose)}) ${frequencyWords(s.frequency)} for ${dayWords(s.duration)}`);
+        sig.push(`${take} ${dosePhrase(s.dose, p, many)} ${frequencyWords(s.frequency)} for ${dayWords(s.duration)}`);
       }
     });
 
-    const tablets = Array.from(byStrength.entries()).sort((a, b) => a[0] - b[0])
-      .map(([strength, t]) => ({ strength, kept: Math.ceil(t.exact - EPS), notKept: t.notKept }));
-    const text = key => tablets.map(t => `${t[key]} × ${formatMg(t.strength)} ${t[key] === 1 ? "tablet" : "tablets"}`).join(", ");
-    const totalText = text("kept");
-    const notKeptText = tablets.some(t => t.notKept !== t.kept) ? text("notKept") : "";
+    const quantities = products.filter(p => used.has(p.id)).map(p => {
+      const t = sums.get(p.id);
+      const name = p.label && p.label.trim() ? ` (${p.label.trim()})` : "";
+      if (p.type === "tablet" || p.type === "capsule") {
+        const kept = Math.ceil(t.exact - EPS);
+        const unit = `${formatMg(p.strength)} ${p.type}`;
+        const text = n => `${n} × ${unit}${n === 1 ? "" : "s"}${name}`;
+        return { productId: p.id, text: text(kept), notKeptText: t.notKept !== kept ? text(t.notKept) : "" };
+      }
+      if (p.type === "liquid") {
+        return { productId: p.id, text: `${Math.ceil(t.exact - EPS)} mL of ${formatNumber(p.concentration)} mg/mL liquid${name}`, notKeptText: "" };
+      }
+      return { productId: p.id, text: `${formatMg(r6(t.mg))} in total of the other formulation${name}`, notKeptText: "" };
+    });
 
-    return { tablets, totalText, notKeptText, totalDuration, sig: sig.join(", ") };
+    const totalText = quantities.map(q => q.text).join(", ");
+    const notKeptText = quantities.some(q => q.notKeptText) ? quantities.map(q => q.notKeptText || q.text).join(", ") : "";
+    return { quantities, totalText, notKeptText, totalDuration, sig: sig.join(", ") };
   }
 
-  // One row per day (standard, variableStrength) or per dose per day (timeDosePairs), from startDate.
+  // One row per day ("perDay") or per dose per day ("times"), from startDate.
   // Rows: { date: "DD-MM-YYYY", dosage, frequency } or { date, dosage, timeOfDay }.
-  function buildSchedule(mode, tabletStrength, steps, startDate) {
+  function buildSchedule(plan, startDate) {
     const rows = [];
     const current = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
-    const describe = (dose, strength) => {
-      const count = dose / strength;
-      return `${formatMg(dose)} (${formatPortion(count)} × ${formatMg(strength)} ${tabletWord(count)})`;
-    };
-    for (const s of steps) {
-      const strength = strengthOf(mode, tabletStrength, s);
-      const ds = doses(mode, s).sort((a, b) => TIMES.indexOf(a.time) - TIMES.indexOf(b.time));
+    for (const s of plan.steps) {
+      const p = plan.products[productIndex(plan, s.productId)];
+      const ds = doses(plan.style, s).sort((a, b) => TIMES.indexOf(a.time) - TIMES.indexOf(b.time));
       for (let i = 0; i < s.duration; i++) {
         const date = formatDate(current);
-        if (mode === "timeDosePairs") {
-          for (const d of ds) rows.push({ date, dosage: describe(d.dose, strength), timeOfDay: TIME_LABEL[d.time] || d.time });
+        if (plan.style === "times") {
+          for (const d of ds) rows.push({ date, dosage: scheduleDosage(d.dose, p), timeOfDay: TIME_LABEL[d.time] || d.time });
         } else {
-          rows.push({ date, dosage: describe(s.dose, strength), frequency: frequencyWords(s.frequency) });
+          rows.push({ date, dosage: scheduleDosage(s.dose, p), frequency: frequencyWords(s.frequency) });
         }
         current.setDate(current.getDate() + 1);
       }
@@ -267,8 +366,9 @@
   }
 
   const api = {
-    MODES, SPLITS, TIMES, numberToWords, formatNumber, formatTablets, formatMg, formatPortion, formatDate, parseISODate,
-    undeliverable, validate, warnings, calculate, buildSchedule
+    STYLES, TYPES, SPLITS, TIMES, SMALL_VOLUME_ML,
+    formatNumber, formatMg, formatMl, formatPortion, formatDate, parseISODate,
+    describeProduct, undeliverable, validate, warnings, calculate, buildSchedule
   };
   root.TaperEngine = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
