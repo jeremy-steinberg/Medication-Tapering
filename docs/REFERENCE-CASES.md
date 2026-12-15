@@ -110,3 +110,7 @@ Tablets may be split into halves (the default). Quantities, durations and dates 
 | F | 42 × 5 mg tablets | Take 2 tablets (10 mg) twice a day for 7 days, then 1 tablet (5 mg) twice a day for 7 days |
 
 Schedule rows now read, for example, "40 mg (8 × 5 mg tablets)" with "once a day", and time-dose rows are in day order with capitalised times ("Morning", "Night").
+
+## v1.3 note
+
+From v1.3 the cases are entered as products and a dosing style (A, B, D, F: one tablet product; C: four tablet products; B: set times of day). Results are the same as v1.2, except that case C's totals follow the order of the products list: "14 × 20 mg tablets, 14 × 10 mg tablets, 14 × 5 mg tablets, 28 × 1 mg tablets". D's message now ends "Or allow smaller pieces for this product, or add another product for this step."

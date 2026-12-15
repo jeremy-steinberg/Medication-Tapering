@@ -8,12 +8,12 @@ Update this file at the end of **every** iteration: the status block, the phase 
 
 | | |
 |---|---|
-| **Current repo version** | **v1.2** (15 Dec 2026): v1.1 plus dose checks against tablet splitting, plain sig wording, split-tablet quantities and stricter checks. v1.0 is in `archive/Tapering - Triple (v1.0)/`. |
+| **Current repo version** | **v1.5** (15 Dec 2026): v1.4 plus "Build a taper" (generators), generic product names, venlafaxine preset. v1.0 is in `archive/Tapering - Triple (v1.0)/`. |
 | **Live version** | `Tapering - Triple`, confirmed from the dashboard download on 15 Dec 2026: same JavaScript, older CSS (no footer styles), `index.html` without the local asset lines. Snapshot in `archive/live-server-2026-12-15/`. |
 | **Plugin folder / shortcode** | `tapering-calculator` / `[tapering_calculator]` (legacy built-in entry; no `calculator.json`) |
-| **Current phase** | Phase 2 done (v1.2 built, tested, packaged; **not yet uploaded**; v1.1 was never uploaded). Phase 3 (unified schedule and formulations, v1.5) next. |
+| **Current phase** | Phase 4 done (v1.5 built, tested, packaged; **not yet uploaded**; v1.4 was handed over for upload). Phase 5 (clinical content) next. |
 | **Last updated** | 15 Dec 2026 |
-| **Package** | `tapering-calculator-v1.2.zip` in the project files (from `dist/`, which git ignores). 14789 bytes, 8 files, SHA-256 `e4a685cb0dd1f251dcaf865d64a431dc297a5f790fefff50e591409de11c5d53`. Built with the skill's `make-zip.ps1`, no warnings. |
+| **Package** | `tapering-calculator-v1.5.zip` in the project files (from `dist/`, which git ignores). 29390 bytes, 10 files, SHA-256 `53b2e78bbe577d07828bb69658eb912efcb917d1c4e2098b1c21cad6cb27131b`. Built with the skill's `make-zip.ps1`, no warnings. |
 
 ## Phase checklist
 
@@ -41,16 +41,19 @@ Status key: `[ ]` not started, `[~]` in progress, `[x]` done, `[-]` dropped (say
 - [x] Quantities: main count assumes the rest of a split tablet is kept; a second count shows the total if it is thrown away (v1.0's single count was already right for the kept case, so no "waste" was invented)
 - [x] Final-table validation: zero/negative values, whole days and times a day, empty or repeated dose-time pairs; old results cleared when inputs fail; a rise between steps or more than 4 times a day is a warning, not a block
 
-### Phase 3: Unified schedule and formulations (v1.5)
-- [ ] One schedule model; modes become views
-- [ ] Tablet / capsule / liquid / other formulations, per step
-- [ ] Optional NZ product presets with Pharmac check date
+### Phase 3: Unified schedule and formulations
+Split into 3a (v1.3) and 3b (v1.4).
+- [x] 3a. One schedule model: a products list plus a dosing style ("same dose N times a day" or "set times of day"); the three v1.0 calculator types are gone (variable strength = several products)
+- [x] 3a. Tablet (own splitting setting) / capsule (whole) / liquid (mg/mL, measured to 0.05–1 mL) / other (as labelled), chosen per step
+- [x] 3a. Switching dosing style keeps both sets of fields; product removal blocked while a step uses it
+- [x] 3b. Optional NZ product presets (`products.js`) with source and check date for each; funding from the switch planner's Dec 2026 Pharmac check for antidepressants; prednisone/prednisolone funding **not checked** (the Pharmac schedule PDF was too large to read here)
 
-### Phase 4: Generators (v1.8)
-- [ ] Fixed-amount generator
-- [ ] Percentage-of-current-dose (hyperbolic) generator
-- [ ] Chapter 46 SSRI presets (6 medicines), tested against Table 46-1 and primary sources
-- [ ] Preview before accepting; result stays editable
+### Phase 4: Generators (v1.5)
+- [x] Fixed-amount generator (`generators.js` `linear`)
+- [x] Percentage-of-current-dose (hyperbolic) generator, optionally carrying on below the products' smallest dose with a compounded "other" product
+- [x] Chapter 46 SSRI taper (6 medicines from Table 46-1), tested against the table's liquid column. Cross-check against primary sources (Horowitz & Taylor 2019, Maudsley) **still open**: the full texts weren't available here
+- [x] Preview before accepting; result replaces the steps and stays editable
+- [x] Jeremy's requests during the phase: product names show the strength (prednisone bug); presets use generic names, no brands; venlafaxine preset
 
 ### Phase 5: Clinical content (v1.9)
 - [ ] Withdrawal vs relapse guidance; hold or go back advice
@@ -81,6 +84,9 @@ Add one row per iteration, newest last. Say what changed, what was verified, and
 | 2 | 15 Dec 2026 | v1.0 (unchanged) | **Phase 0.** Diffed the live server folder against the repo: JS identical, live CSS older (missing footer styles), live `index.html` is a full HTML document inserted inline and loads jsPDF from cdnjs. Moved Standard, Dual and Dose Time Pairs to `archive/` with a snapshot of the live folder. Rewrote README. Captured 6 reference cases from the running code; confirmed bugs D (0.34 of a tablet accepted) and E (raw fraction in sig, a third of a tablet accepted); no validation fired in any case. No calculator code changed. | Reference capture run twice with identical output. |
 | 3 | 15 Dec 2026 | **v1.1** | **Phase 1.** Calculator moved to the repo root: `index.html` (full page), `styles.css` (scoped), `taper-engine.js` (pure functions: validate, calculate, buildSchedule), `app.js` (form, messages, PDF). Iframe embedding per the calculators skill, keeping folder `tapering-calculator` and shortcode `tapering_calculator`. Problems now listed beside the form with the fields marked (no pop-ups); also checked before the PDF (v1.0 made a PDF from incomplete steps without warning); "Add at least one taper step" when there are none; a clear message if jsPDF fails to load. Each calculator type keeps its own steps when switching. PDF: same layout, page number now on every page (v1.0 only numbered the last). The Add/Calculate button colours that v1.0's CSS intended now apply. v1.0 moved to `archive/`. `.gitignore` for `dist/`. | Engine tests 21/21, page tests 13/13 (Playwright, Chromium). Reference cases A–F identical to v1.0. Mock WordPress page on a second origin with hostile theme styles (red labels, orange buttons): no style leakage either way, iframe height equals the document height at 1280 and 375 px, grows with steps (1204 → 2164 px) and shrinks back, no console errors. Real jsPDF 2.5.1 (from npm) produced the PDF inside the iframe. Zip built with `make-zip.ps1`: no warnings. |
 | 4 | 15 Dec 2026 | **v1.2** | **Phase 2.** Dose checks against a new "Tablets can be split into" setting (whole, halves by default, quarters): refused doses name the tablet fraction and the nearest doses that can be given (v1.0 accepted 0.34 of a 10 mg tablet). Sig rewritten: "Take 1½ tablets (7.5 mg) once a day for 5 days, then …", with ½ ¼ ¾, mg doses, "at night", times of day in day order; variable strength reads "1 × 20 mg tablet" or "½ of a 15 mg tablet". Totals read "105 × 5 mg tablets", strengths sorted; when tablets are split, a note gives the total if the rest of a split tablet is thrown away. Stricter checks: no zero or negative values, whole days and times a day, a dose-time step needs at least one pair and no repeated time; results from earlier inputs are cleared when a check fails. Warnings (results still shown): a daily dose higher than the step before; more than 4 times a day. PDF rows use the same wording ("40 mg (8 × 5 mg tablets)", "once a day", "Morning"); dose column header now "Dose". | Engine tests 34/34, page tests 17/17. Reference cases A, B, C, F: same quantities, durations and dates as v1.0, new wording; D and E refused (docs/REFERENCE-CASES.md, v1.2 section). Mock WordPress page at 1280 and 375 px: height follows content, no console errors. Real jsPDF: PDF text extracted with pdftotext shows ½ and × correctly. `make-zip.ps1`: no warnings. |
+| 5 | 15 Dec 2026 | **v1.3** | **Phase 3a.** Engine rewritten around a plan `{ style, products, steps }`. Products: tablet (strength, split whole/halves/quarters per product), capsule (whole only), liquid (mg/mL, measured to 0.05, 0.1, 0.2, 0.5 or 1 mL; default 0.1), other (compounded, printed in mg "as labelled", not checked, with a warning). Optional product name, shown in totals. Steps pick a product (the choice appears once there are two products; a new step takes the previous step's product). Dosing style replaces the calculator type; each step keeps both per-day and time-of-day fields so switching loses nothing. Liquids: sig in mL ("2.5 mL (5 mg)", or "2.5 mL of the 2 mg/mL liquid" with several products), total mL rounded up, warning below 0.2 mL. Totals follow the order of the products list (v1.2 sorted by strength). Steps are numbered on screen. | Engine tests 40/40, page tests 21/21 (Chromium). Reference cases A–F give v1.2's results (C's totals now in product order). Mock WordPress page at 1280 and 375 px: height follows, no console errors; real jsPDF download works. `make-zip.ps1`: no warnings. |
+| 6 | 15 Dec 2026 | **v1.4** | **Phase 3b.** `products.js`: optional NZ presets for prednisone (Apo-Prednisone 1, 2.5, 5, 20 mg; whole tablets, because the data sheet says the 20 mg score line is "not to divide into equal doses" and the others have none), prednisolone oral liquid 5 mg/mL (Redipred), citalopram (Celapram 20 mg, halves), escitalopram (Ipca 10 and 20 mg funded, 5 mg not funded; whole, as equal halves are not stated), fluoxetine (capsule whole; Fluox dispersible halves, funded by endorsement), paroxetine (Loxamine 20 mg, halves), sertraline (Setrona 100 mg whole, 50 mg halves). A preset replaces the blank starting product and shows its note and source while its products are in the list. When the products in use have different names, the sig names them ("½ of a 20 mg tablet (10 mg, Fluox dispersible)"). Fluvoxamine (in Table 46-1) has no preset: no verified NZ product data. | Engine tests 43/43, page tests 24/24. Apo-Prednisone and Redipred data sheets read on Medsafe 15 Dec 2026; antidepressant data taken from the switch planner (data sheets read 12 Dec 2026, Pharmac Dec 2026). Mock WordPress page: height follows at 1280 and 375 px, no console errors. `make-zip.ps1`: no warnings. |
+| 7 | 15 Dec 2026 | **v1.5** | **Phase 4.** `generators.js`: "Build a taper" panel under Products with three methods. *SSRI (chapter 46)*: linear reductions (table's usual step, editable) to the minimum dose, then Table 46-1's tapering doses, one month at the first, then a chosen number of days each; liquids round to their measuring step; doses no product can give are marked and an "Other" product (liquid or compounded from a pharmacy) is added. *Percentage*: each cut a percentage of the current dose, nearest deliverable dose, notes on cuts larger than asked and dead ends; optionally carries on below the smallest product dose with a compounded product. *Linear*: fixed mg every N days. Tablets preferred over liquid when within 10% above the target. Preview table (amount per product) and notes with evidence text; "Replace the taper schedule" sets once-a-day steps and calculates. Choosing an SSRI preset sets the medicine; venlafaxine switches to percentage. Also, from Jeremy: product names always show strength and form ("20 mg tablet, Prednisone"), fixing indistinguishable prednisone strengths; presets renamed generically (no brands, no funding claims) with a "check the product dispensed" note; venlafaxine XR preset (37.5/75/150 mg capsules, whole). | Engine tests 56/56, page tests 29/29. Mock WordPress page at 1280 and 375 px: height follows, no console errors. Builder screenshot checked at 375 px. `make-zip.ps1`: no warnings. |
 
 ## Decisions on record
 
@@ -94,18 +100,21 @@ Add one row per iteration, newest last. Say what changed, what was verified, and
 | D6 | Table 46-1 vs primary sources | Derive from primary sources, cross-check Table 46-1, cite both | Jeremy, 15 Dec 2026 |
 | D7 | Medsafe WAND notification | Not notified as a medical device (fact recorded) | Jeremy, 15 Dec 2026 |
 
-## Verification (current, v1.2)
+## Verification (current, v1.5)
 
-- **Engine tests** (`tests/test.html`): 34/34 pass. They cover reference cases A–F, tablet-piece checks (whole, halves, quarters, nearest doses, decimal strengths without rounding errors, per-pair and per-step strengths), every final-table check, warnings, quantities (kept and thrown away, singular, strength order), wording (fractions, variable strength below one tablet, time-of-day order) and dates (month and leap-year ends, NZ daylight saving).
-- **Page tests** (`tests/app-test.html`): 17/17 pass. They drive the real form: reference cases A–D and F, the splitting setting, warnings shown without blocking, results cleared after a refused input, a dose-time step without pairs, messages and field marking, mode switching, labels, the PDF's content, PDF blocked when incomplete, version markers.
-- **Mock WordPress page** (second origin, clashing theme styles): height handshake works at 1280 and 375 px; no console errors. Real jsPDF output checked as text: ½ and × print correctly.
+- **Engine tests** (`tests/test.html`): 56/56 pass. New in v1.5: product names keep the strength; presets carry no brand names; linear, percentage and SSRI generators (deliverable doses, never rising, Table 46-1 liquid volumes reproduced for citalopram, escitalopram, fluoxetine and paroxetine at 0.1 mL; sertraline at 0.05 mL within half a step; doses no product can give go to an "other" product; venlafaxine capsules then compounded below 37.5 mg).
+- Earlier (v1.4): 43/43. As v1.3, plus the presets: every preset product is valid and sourced, splitting matches the data sheets, a prednisone 40 → 3 mg taper works with whole tablets and half a 5 mg tablet is refused, and a shared product name is not repeated in the sig.
+- **Page tests** (`tests/app-test.html`): 29/29 pass. New in v1.5: prednisone strengths can be told apart in the step list; build, preview and replace for the SSRI, percentage and venlafaxine cases; a changed setting hides an old preview; problems shown in the builder.
+- Earlier (v1.4): 24/24. As v1.3, plus: a preset replaces the blank starting product and the step follows it; notes and sources show and go with their products; the fluoxetine preset gives capsules for 20 mg and half dispersible tablets for 10 mg, named in the sig.
+- **Mock WordPress page**: height handshake at 1280 and 375 px; no console errors; real jsPDF download.
 - **Package**: `make-zip.ps1` reports no warnings.
 
-**Not verified:** the real theme, iOS Safari, a real upload, opening the PDF on a phone. Tests were run in the cloud session (Chromium), not yet on Jeremy's PC.
+**Not verified:** Pharmac funding for prednisone and prednisolone; the real theme, iOS Safari, a real upload. Tests run in the cloud session (Chromium), not yet on Jeremy's PC.
 
-**Known limitations:** one splitting setting applies to every tablet in the taper (per-product settings come with formulations in Phase 3); no liquids yet; jsPDF still loads from cdnjs (removed in Phase 6); the PDF still has one row per day.
+**Known limitations:** generators make once-a-day steps with one product per step (e.g. 112.5 mg venlafaxine is 3 × 37.5 mg, not 75 + 37.5); venlafaxine is not in Table 46-1, so it uses the percentage method; sertraline liquid at 0.05 mL gives 1.25/0.45 mL where the table rounds to 1.3/0.5 mL (closer to the mg doses); no fluvoxamine preset; no SSRI oral liquids on file (use "Other"); jsPDF still loads from cdnjs and the PDF has one row per day (Phase 6); steps are tall on a phone (Phase 7).
 
 ## Open items for Jeremy
 
-1. **Optional: upload v1.2** (`tapering-calculator-v1.2.zip`; it replaces v1.1, which doesn't need uploading). Dashboard → Calculators → Installed calculators → choose the zip → under **This zip is for** pick **Update** for the tapering calculator → Upload → clear the page and CDN cache. Then check the /tapering/ page: the whole calculator shows with no inner scrollbar, and the PDF downloads. If anything is wrong: the row's **Versions → Restore**.
-2. **Check the default:** tablets can be split into **halves** unless the prescriber changes it. Say if you'd rather the default were whole tablets or quarters.
+1. **Optional: upload v1.5** (`tapering-calculator-v1.5.zip`; replaces v1.4). Dashboard → Calculators → Installed calculators → choose the zip → under **This zip is for** pick **Update** for the tapering calculator → Upload → clear the page and CDN cache. Check the /tapering/ page; **Versions → Restore** undoes it. The form has changed: "Calculator Type" is replaced by Products and Dosing.
+2. **Venlafaxine preset** is modified-release capsules 37.5, 75 and 150 mg, whole. Say if you want a different default method or settings for it.
+3. **Prednisone presets are whole tablets** because the Apo-Prednisone data sheet doesn't support halving. Prescribers can switch a row to halves. Say if you want a different default.

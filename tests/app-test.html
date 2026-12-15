@@ -56,146 +56,203 @@
   const $$ = s => Array.from(D.querySelectorAll(s));
   const click = s => (typeof s === "string" ? $(s) : s).click();
   function type(el, value) { el.value = String(value); el.dispatchEvent(new W.Event("input", { bubbles: true })); }
-  function setMode(m) { $("#calculatorType").value = m; $("#calculatorType").dispatchEvent(new W.Event("change", { bubbles: true })); }
-  const visibleSteps = () => $$(".tc-steps:not([hidden]) > .taperStep");
-  function addStd(dose, freq, dur, strength) {
+  function choose(el, value) { el.value = String(value); el.dispatchEvent(new W.Event("change", { bubbles: true })); }
+  const products = () => $$("#productList > .tc-product");
+  const steps = () => $$("#stepList > .taperStep");
+  // Fills product n (1-based), adding it if needed.
+  function product(n, fields) {
+    while (products().length < n) click("#addProductButton");
+    const el = products()[n - 1];
+    if (fields.type) choose(el.querySelector(".tc-type"), fields.type);
+    if (fields.strength !== undefined) type(el.querySelector(".tc-strength"), fields.strength);
+    if (fields.split !== undefined) choose(el.querySelector(".tc-split"), fields.split);
+    if (fields.concentration !== undefined) type(el.querySelector(".tc-concentration"), fields.concentration);
+    if (fields.measure !== undefined) choose(el.querySelector(".tc-measure"), fields.measure);
+    if (fields.label !== undefined) type(el.querySelector(".tc-label"), fields.label);
+    return el;
+  }
+  function setStyle(v) { choose($("#dosingStyle"), v); }
+  function addStd(dose, freq, dur, productN) {
     click("#addTaperStepButton");
-    const s = visibleSteps().pop();
-    if (strength !== undefined) type(s.querySelector(".tc-strength"), strength);
-    type(s.querySelector(".tc-dose"), dose); type(s.querySelector(".tc-frequency"), freq); type(s.querySelector(".tc-duration"), dur);
+    const s = steps().pop();
+    if (productN) choose(s.querySelector(".tc-product-select"), products()[productN - 1].dataset.id);
+    type(s.querySelector(":scope > .tc-perday .tc-dose"), dose); type(s.querySelector(".tc-frequency"), freq); type(s.querySelector(".tc-duration"), dur);
     return s;
   }
   function addTD(dur, pairs) {
     click("#addTaperStepButton");
-    const s = visibleSteps().pop();
+    const s = steps().pop();
     type(s.querySelector(".tc-duration"), dur);
-    for (const [dose, time] of pairs) {
-      click(s.querySelector(".tc-add-pair"));
-      const p = Array.from(s.querySelectorAll(".doseTimePair")).pop();
+    pairs.forEach(([dose, time], i) => {
+      if (i > 0 || !s.querySelector(".doseTimePair")) click(s.querySelector(".tc-add-pair"));
+      const p = Array.from(s.querySelectorAll(".doseTimePair"))[i];
       type(p.querySelector(".tc-dose"), dose); p.querySelector(".tc-time").value = time;
-    }
+    });
     return s;
   }
   const out = () => ({ total: $("#totalTablets").textContent, duration: $("#totalDuration").textContent, sig: $("#sigResult").textContent });
+  const visible = el => el && el.offsetParent !== null;
+
+  await test("Starts with one tablet product (halves) and no product choice on steps", () => {
+    eq(products().length, 1, "one product");
+    eq(products()[0].querySelector(".tc-type").value, "tablet", "tablet");
+    eq(products()[0].querySelector(".tc-split").value, "2", "halves");
+    click("#addTaperStepButton");
+    ok(!visible(steps()[0].querySelector(".tc-product-select")), "product choice hidden with one product");
+    ok(!visible(products()[0].querySelector(".tc-remove-product")), "the only product can't be removed");
+  });
 
   await test("Reference case A through the form", () => {
-    type($("#tabletStrength"), 5);
+    product(1, { strength: 5 });
     [[40,1,5],[30,1,5],[20,1,5],[10,1,5],[5,1,5]].forEach(s => addStd(...s));
     click("#calculateButton");
     eq(out(), { total: "105 × 5 mg tablets", duration: "25", sig: "Take 8 tablets (40 mg) once a day for 5 days, then 6 tablets (30 mg) once a day for 5 days, then 4 tablets (20 mg) once a day for 5 days, then 2 tablets (10 mg) once a day for 5 days, then 1 tablet (5 mg) once a day for 5 days" }, "results");
-    ok($("#quantityNote").hidden, "no split-tablet note for whole tablets");
-    ok($("#formWarnings").hidden, "no warnings");
+    ok($("#quantityNote").hidden && $("#formWarnings").hidden, "no note, no warnings");
     eq(W.__alerts, [], "no pop-ups");
   });
 
-  await test("Reference case B through the form", () => {
-    setMode("timeDosePairs"); type($("#tabletStrength"), 5);
+  await test("Reference case B through the form (set times of day)", () => {
+    product(1, { strength: 5 }); setStyle("times");
     addTD(7, [[10,"morning"],[5,"night"]]); addTD(7, [[5,"morning"],[2.5,"night"]]); addTD(7, [[2.5,"morning"]]);
     click("#calculateButton");
     eq(out(), { total: "35 × 5 mg tablets", duration: "21", sig: "Take 2 tablets (10 mg) in the morning and 1 tablet (5 mg) at night for 7 days, then 1 tablet (5 mg) in the morning and ½ tablet (2.5 mg) at night for 7 days, then ½ tablet (2.5 mg) in the morning for 7 days" }, "results");
     eq($("#quantityNote").textContent, "This assumes the rest of a split tablet is kept for a later dose. If it is thrown away: 42 × 5 mg tablets.", "split-tablet note");
   });
 
-  await test("Reference case C through the form (shared strength hidden)", () => {
-    setMode("variableStrength");
-    ok($("#tabletStrengthContainer").hidden, "tablet strength hidden");
-    [[20,1,14,20],[10,1,14,10],[5,1,14,5],[2,1,14,1]].forEach(([d,f,du,s]) => addStd(d,f,du,s));
+  await test("Reference case C through the form (a product per strength)", () => {
+    product(1, { strength: 20 }); product(2, { strength: 10 }); product(3, { strength: 5 }); product(4, { strength: 1 });
+    addStd(20,1,14,1); addStd(10,1,14,2); addStd(5,1,14,3); addStd(2,1,14,4);
+    ok(visible(steps()[0].querySelector(".tc-product-select")), "product choice shown with several products");
     click("#calculateButton");
-    eq(out().total, "28 × 1 mg tablets, 14 × 5 mg tablets, 14 × 10 mg tablets, 14 × 20 mg tablets", "total");
-    eq(out().duration, "56", "duration");
+    eq(out().total, "14 × 20 mg tablets, 14 × 10 mg tablets, 14 × 5 mg tablets, 28 × 1 mg tablets", "total");
+    eq(out().sig, "Take 1 × 20 mg tablet (20 mg) once a day for 14 days, then 1 × 10 mg tablet (10 mg) once a day for 14 days, then 1 × 5 mg tablet (5 mg) once a day for 14 days, then 2 × 1 mg tablets (2 mg) once a day for 14 days", "sig");
   });
 
-  await test("Reference case F: removing the middle step", () => {
-    type($("#tabletStrength"), 5);
+  await test("Reference case D: refused, and earlier results cleared", () => {
+    product(1, { strength: 10 }); addStd(5,1,14);
+    click("#calculateButton");
+    eq(out().total, "7 × 10 mg tablets", "first result");
+    type(steps()[0].querySelector(":scope > .tc-perday .tc-dose"), 3.4);
+    click("#calculateButton");
+    eq(out(), { total: "", duration: "", sig: "" }, "old result cleared");
+    ok(/3\.4 mg is 0\.34 of a 10 mg tablet, which can't be given with halves/.test($("#formMessages").textContent), $("#formMessages").textContent);
+    ok(steps()[0].querySelector(":scope > .tc-perday .tc-dose").classList.contains("tc-invalid"), "dose marked");
+  });
+
+  await test("Reference case F: removing the middle step renumbers", () => {
+    product(1, { strength: 5 });
     addStd(10,2,7); const mid = addStd(7.5,2,7); addStd(5,2,7);
     click(mid.querySelector(".tc-remove-step"));
+    eq(steps().map(s => s.querySelector(".tc-step-name").textContent), ["Step 1", "Step 2"], "renumbered");
     click("#calculateButton");
     eq(out(), { total: "42 × 5 mg tablets", duration: "14", sig: "Take 2 tablets (10 mg) twice a day for 7 days, then 1 tablet (5 mg) twice a day for 7 days" }, "results");
   });
 
-  await test("Problems are listed beside the form and the fields marked, with no pop-up", () => {
-    addStd("", 1, 7);
+  await test("Tablets then a liquid: product per step, mL in the sig, small-volume warning", () => {
+    product(1, { strength: 10 });
+    product(2, { type: "liquid", concentration: 2, measure: 0.05 });
+    ok(!visible(products()[1].querySelector(".tc-strength")) && visible(products()[1].querySelector(".tc-concentration")), "liquid fields shown");
+    eq(products()[1].querySelector(".tc-product-name").textContent, "Product 2: 2 mg/mL liquid", "auto name");
+    addStd(10,1,28,1); const s2 = addStd(5,1,28,2); addStd(0.3,1,14);
+    eq(steps()[2].querySelector(".tc-product-select").value, products()[1].dataset.id, "a new step uses the product of the step before");
     click("#calculateButton");
-    const box = $("#formMessages");
-    ok(!box.hidden, "message box shown");
-    eq($$("#formMessages li").map(li => li.textContent), ["Enter a tablet strength greater than 0.", "Step 1: enter the dose."], "messages");
-    ok($("#tabletStrength").classList.contains("tc-invalid"), "strength marked");
-    ok(visibleSteps()[0].querySelector(".tc-dose").getAttribute("aria-invalid") === "true", "dose marked");
-    eq(W.__alerts, [], "no pop-ups");
-    eq(out().total, "", "no result shown");
-    type($("#tabletStrength"), 5);
-    ok(!$("#tabletStrength").classList.contains("tc-invalid"), "mark cleared when corrected");
+    eq(out().sig, "Take 1 × 10 mg tablet (10 mg) once a day for 28 days, then 2.5 mL of the 2 mg/mL liquid (5 mg) once a day for 28 days, then 0.15 mL of the 2 mg/mL liquid (0.3 mg) once a day for 14 days", "sig");
+    eq(out().total, "28 × 10 mg tablets, 73 mL of 2 mg/mL liquid", "total");
+    ok(/0\.15 mL is hard to measure accurately/.test($("#formWarnings").textContent), "warning");
   });
 
-  await test("Reference case D: a dose that can't be given is refused, and earlier results are cleared", () => {
-    type($("#tabletStrength"), 10); addStd(5,1,14);
+  await test("Capsules can't be divided; other formulation printed as labelled", () => {
+    product(1, { type: "capsule", strength: 20 });
+    ok(!visible(products()[0].querySelector(".tc-split")), "no split setting for capsules");
+    addStd(10,1,7);
     click("#calculateButton");
-    eq(out().total, "7 × 10 mg tablets", "first result");
-    type(visibleSteps()[0].querySelector(".tc-dose"), 3.4);
+    ok(/capsules can't be divided/.test($("#formMessages").textContent), "capsule refused");
+    product(2, { type: "other", label: "compounded 1 mg" });
+    choose(steps()[0].querySelector(".tc-product-select"), products()[1].dataset.id);
+    type(steps()[0].querySelector(":scope > .tc-perday .tc-dose"), 3.4);
     click("#calculateButton");
-    eq(out(), { total: "", duration: "", sig: "" }, "old result cleared");
-    ok(/3\.4 mg is 0\.34 of a 10 mg tablet, which can't be given with halves\. Nearest doses that can be given: 5 mg/.test($("#formMessages").textContent), $("#formMessages").textContent);
-    ok(visibleSteps()[0].querySelector(".tc-dose").classList.contains("tc-invalid"), "dose marked");
+    eq(out().sig, "Take 3.4 mg (as labelled, compounded 1 mg) once a day for 7 days", "other sig");
+    ok(/not checked against a product/.test($("#formWarnings").textContent), "other warning");
   });
 
-  await test("Tablet splitting setting: whole tablets refuse ½, quarters allow ¼", () => {
-    type($("#tabletStrength"), 5); addStd(1.25,1,4);
+  await test("A product in use can't be removed; an unused one can", () => {
+    product(1, { strength: 5 }); product(2, { strength: 1 });
+    addStd(5,1,7,2);
+    click(products()[1].querySelector(".tc-remove-product"));
+    eq(products().length, 2, "still there");
+    ok(/Product 2 is used by step 1/.test($("#formMessages").textContent), "message");
+    choose(steps()[0].querySelector(".tc-product-select"), products()[0].dataset.id);
+    click(products()[1].querySelector(".tc-remove-product"));
+    eq(products().length, 1, "removed");
+    ok(!visible(steps()[0].querySelector(".tc-product-select")), "product choice hidden again");
+  });
+
+  await test("Switching dosing style keeps what was entered for both", () => {
+    product(1, { strength: 5 });
+    addStd(10,1,7);
+    setStyle("times");
+    const pair = steps()[0].querySelector(".doseTimePair");
+    ok(pair && visible(pair), "a dose-time pair is ready");
+    type(pair.querySelector(".tc-dose"), 5);
     click("#calculateButton");
-    ok(!$("#formMessages").hidden, "refused with halves (default)");
-    $("#splitTablets").value = "4"; $("#splitTablets").dispatchEvent(new W.Event("change", { bubbles: true }));
-    ok($("#formMessages").hidden, "message cleared when the setting changes");
+    eq(out().sig, "Take 1 tablet (5 mg) in the morning for 7 days", "times style");
+    setStyle("perDay");
+    eq(steps()[0].querySelector(":scope > .tc-perday .tc-dose").value, "10", "per-day dose kept");
     click("#calculateButton");
-    eq(out().sig, "Take ¼ tablet (1.25 mg) once a day for 4 days", "quarters allowed");
-    $("#splitTablets").value = "1"; type(visibleSteps()[0].querySelector(".tc-dose"), 2.5);
+    eq(out().sig, "Take 2 tablets (10 mg) once a day for 7 days", "per-day style");
+    setStyle("times");
+    eq(steps()[0].querySelector(".doseTimePair .tc-dose").value, "5", "pair kept");
+  });
+
+  await test("Splitting setting is per product: quarters allow ¼, whole refuses ½", () => {
+    product(1, { strength: 5 }); addStd(1.25,1,4);
+    click("#calculateButton");
+    ok(!$("#formMessages").hidden, "refused with halves");
+    product(1, { split: 4 });
+    click("#calculateButton");
+    eq(out().sig, "Take ¼ tablet (1.25 mg) once a day for 4 days", "quarters");
+    product(1, { split: 1 }); type(steps()[0].querySelector(":scope > .tc-perday .tc-dose"), 2.5);
     click("#calculateButton");
     ok(/can't be given with whole tablets only/.test($("#formMessages").textContent), "whole only");
   });
 
+  await test("Product problems are listed and the field marked", () => {
+    addStd(5,1,7);
+    click("#calculateButton");
+    eq($$("#formMessages li").map(li => li.textContent), ["Product 1: enter the tablet strength."], "messages");
+    ok(products()[0].querySelector(".tc-strength").classList.contains("tc-invalid"), "strength marked");
+  });
+
   await test("A rise between steps is pointed out but the results still show", () => {
-    type($("#tabletStrength"), 5); addStd(10,1,5); addStd(20,1,5);
+    product(1, { strength: 5 }); addStd(10,1,5); addStd(20,1,5);
     click("#calculateButton");
     eq(out().total, "30 × 5 mg tablets", "results shown");
     eq($$("#formWarnings li").map(li => li.textContent), ["Step 2 (20 mg a day) is higher than step 1 (10 mg a day). Check this is intended."], "warning");
-    ok($("#formMessages").hidden, "not a blocking message");
   });
 
-  await test("Time-dose: a step with no pairs points at its Add button", () => {
-    setMode("timeDosePairs"); type($("#tabletStrength"), 5);
-    click("#addTaperStepButton"); type(visibleSteps()[0].querySelector(".tc-duration"), 3);
+  await test("Times: a step with no pairs points at its Add button", () => {
+    product(1, { strength: 5 }); setStyle("times");
+    click("#addTaperStepButton"); type(steps()[0].querySelector(".tc-duration"), 3);
+    click(steps()[0].querySelector(".tc-remove-pair"));
     click("#calculateButton");
     eq($$("#formMessages li").map(li => li.textContent), ["Step 1: add at least one dose-time pair."], "message");
   });
 
   await test("No steps: asks for one", () => {
-    type($("#tabletStrength"), 5);
+    product(1, { strength: 5 });
     click("#calculateButton");
     eq($$("#formMessages li").map(li => li.textContent), ["Add at least one taper step."], "messages");
   });
 
-  await test("Changing calculator type keeps each type's steps", () => {
-    type($("#tabletStrength"), 5);
-    addStd(10,1,7); addStd(5,1,7);
-    setMode("timeDosePairs");
-    eq(visibleSteps().length, 0, "time-dose starts empty");
-    addTD(3, [[5,"morning"]]);
-    setMode("standard");
-    eq(visibleSteps().length, 2, "standard steps still there");
-    eq(visibleSteps()[0].querySelector(".tc-dose").value, "10", "values kept");
-    click("#calculateButton");
-    eq(out().duration, "14", "calculates from the standard steps only");
-    setMode("timeDosePairs");
-    eq(visibleSteps().length, 1, "time-dose step still there");
-  });
-
   await test("Each label is linked to its own field", () => {
-    type($("#tabletStrength"), 5); addStd(1,1,1); addStd(1,1,1);
-    const ids = $$(".tc-steps input").map(i => i.id);
-    ok(ids.every(Boolean) && new Set(ids).size === ids.length, "unique ids");
-    ok($$(".tc-steps label").every(l => l.htmlFor && D.getElementById(l.htmlFor)), "labels point at fields");
+    product(1, { strength: 5 }); product(2, { type: "liquid" }); addStd(1,1,1); addStd(1,1,1);
+    const ids = $$("#taperForm input, #taperForm select").map(i => i.id).filter(Boolean);
+    ok(new Set(ids).size === ids.length, "unique ids");
+    ok($$("#taperForm label").every(l => l.htmlFor && D.getElementById(l.htmlFor)), "labels point at fields");
   });
 
-  await test("PDF: same rows as v1.0 for case A", () => {
-    type($("#tabletStrength"), 5);
+  await test("PDF: same rows for case A", () => {
+    product(1, { strength: 5 });
     [[40,1,5],[30,1,5],[20,1,5],[10,1,5],[5,1,5]].forEach(s => addStd(...s));
     type($("#medicationName"), "Prednisone"); $("#startDatePicker").value = "2027-01-04";
     click("#downloadPDFButton");
@@ -210,7 +267,7 @@
   });
 
   await test("PDF: blocked with a message when the start date or steps are missing", () => {
-    type($("#tabletStrength"), 5); addStd(10,1,"");
+    product(1, { strength: 5 }); addStd(10,1,"");
     $("#startDatePicker").value = "";
     click("#downloadPDFButton");
     eq(W.__pdf, null, "no PDF made");
@@ -219,9 +276,103 @@
 
   await test("PDF: clear message when the PDF library did not load", () => {
     W.jspdf = undefined;
-    type($("#tabletStrength"), 5); addStd(10,1,2);
+    product(1, { strength: 5 }); addStd(10,1,2);
     click("#downloadPDFButton");
     ok(/could not be loaded/.test($("#pdfMessages").textContent), "message shown");
+  });
+
+  await test("NZ preset replaces the blank starting product, with its note", () => {
+    click("#addTaperStepButton");
+    choose($("#presetSelect"), "citalopram");
+    click("#addPresetButton");
+    eq(products().length, 1, "blank row replaced");
+    eq(products()[0].querySelector(".tc-label").value, "Citalopram", "label");
+    eq(products()[0].querySelector(".tc-strength").value, "20", "strength");
+    eq(steps()[0].querySelector(".tc-product-select").value, products()[0].dataset.id, "the step follows");
+    ok(!$("#presetNotes").hidden && /20 mg tablet with a break-line/.test($("#presetNotes").textContent), "note shown");
+    ok(/Source: Antidepressant Switch Planner NZ product data/.test($("#presetNotes").textContent), "source shown");
+    eq($("#presetSelect").value, "", "chooser reset");
+  });
+
+  await test("NZ preset added beside filled-in products; note goes when its products go", () => {
+    product(1, { strength: 10 });
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    eq(products().length, 5, "kept the filled-in product and added four");
+    eq(products().map(p => p.querySelector(".tc-split").value).slice(1), ["1", "1", "1", "1"], "whole tablets");
+    for (let i = 0; i < 4; i++) click(products()[1].querySelector(".tc-remove-product"));
+    eq(products().length, 1, "preset products removed");
+    ok($("#presetNotes").hidden, "note hidden");
+  });
+
+  await test("Fluoxetine preset: capsules for 20 mg steps, dispersible tablets for 10 mg", () => {
+    choose($("#presetSelect"), "fluoxetine"); click("#addPresetButton");
+    addStd(20,1,14,1); addStd(10,1,14,2);
+    click("#calculateButton");
+    eq(out().sig, "Take 1 × 20 mg capsule (20 mg, Fluoxetine) once a day for 14 days, then ½ of a 20 mg tablet (10 mg, Fluoxetine dispersible) once a day for 14 days", "sig names the products when their names differ");
+    eq(out().total, "14 × 20 mg capsules (Fluoxetine), 7 × 20 mg tablets (Fluoxetine dispersible)", "total");
+  });
+
+  await test("Prednisone preset: each strength can be told apart in the step's product list (v1.5)", () => {
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    click("#addTaperStepButton");
+    const names = Array.from(steps()[0].querySelector(".tc-product-select").options).map(o => o.text);
+    eq(names, ["Product 1: 20 mg tablet, Prednisone", "Product 2: 5 mg tablet, Prednisone", "Product 3: 2.5 mg tablet, Prednisone", "Product 4: 1 mg tablet, Prednisone"], "names");
+  });
+
+  await test("Build a taper: SSRI preset fills the medicine; preview then replace the steps", () => {
+    addStd(99,1,1);
+    choose($("#presetSelect"), "citalopram"); click("#addPresetButton");
+    eq($("#genDrug").value, "citalopram", "medicine follows the preset");
+    eq($("#genLinearStep").value, "10", "linear step from the table");
+    type($("#genStart"), 40); click("#genPreviewButton");
+    ok(!$("#genPreview").hidden, "preview shown");
+    eq($$("#genPreview tbody tr").length, 10, "ten steps");
+    ok(/Table 46-1/.test($("#genNotes").textContent), "notes cite the table");
+    click("#genApplyButton");
+    eq(steps().length, 10, "steps replaced");
+    eq(products().length, 2, "an 'other' product was added for the small doses");
+    eq(products()[1].querySelector(".tc-type").value, "other", "other type");
+    eq(out().duration, "280", "duration");
+    ok(/^Take 2 × 20 mg tablets \(40 mg, Citalopram\) once a day for 28 days, then 1½ × 20 mg tablets/.test(out().sig), "sig");
+    ok($("#formMessages").hidden, "no problems");
+    ok($("#genPreview").hidden, "preview closed");
+  });
+
+  await test("Build a taper: percentage with a liquid; a changed setting hides the old preview", () => {
+    product(1, { strength: 20, split: 2 });
+    product(2, { type: "liquid", concentration: 2, measure: 0.1 });
+    $("#builder").open = true;
+    choose($("#genMethod"), "percentage");
+    ok($(".tc-gen-ssri").offsetParent === null && $("#genPercent").offsetParent !== null, "fields for the method");
+    type($("#genStart"), 20); type($("#genEvery"), 28); type($("#genStopBelow"), 1);
+    click("#genPreviewButton");
+    ok(!$("#genPreview").hidden, "preview shown");
+    type($("#genPercent"), 20);
+    ok($("#genPreview").hidden, "stale preview hidden");
+    click("#genPreviewButton"); click("#genApplyButton");
+    ok($("#formMessages").hidden, "no problems");
+    eq(steps()[0].querySelector(":scope > .tc-perday .tc-dose").value, "20", "first dose");
+  });
+
+  await test("Venlafaxine preset: percentage method, compounded product below 37.5 mg", () => {
+    choose($("#presetSelect"), "venlafaxine"); click("#addPresetButton");
+    eq($("#genMethod").value, "percentage", "method switched");
+    type($("#genStart"), 150); type($("#genEvery"), 28); type($("#genStopBelow"), 5);
+    click("#genPreviewButton"); click("#genApplyButton");
+    ok($("#formMessages").hidden, "no problems");
+    eq(products().length, 4, "three capsule strengths and an 'other' product");
+    ok(/^Take 1 × 150 mg capsule \(150 mg, Venlafaxine XR\)|^Take 1 capsule \(150 mg\)/.test(out().sig), "sig starts at 150 mg");
+  });
+
+  await test("Build a taper: problems are shown in the builder", () => {
+    choose($("#genMethod"), "linear");
+    type($("#genStart"), 40); type($("#genStep"), 5); type($("#genEvery"), 5); type($("#genEnd"), 5);
+    click("#genPreviewButton");
+    ok(!$("#genMessages").hidden && /strength/.test($("#genMessages").textContent), "product strength needed first");
+    product(1, { strength: 5, split: 1 });
+    type($("#genEvery"), 2.5); click("#genPreviewButton");
+    ok(/whole days/.test($("#genMessages").textContent), "whole days");
+    eq(steps().length, 0, "steps untouched");
   });
 
   await test("More Info opens and closes", () => {
@@ -236,8 +387,8 @@
     const d = new Date();
     const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     eq($("#startDatePicker").value, iso, "start date");
-    ok(/\(v1\.2\)/.test(D.title), "title version");
-    ok(/v1\.2, revised/.test($("#calc_source").textContent), "footer version");
+    ok(/\(v1\.5\)/.test(D.title), "title version");
+    ok(/v1\.5, revised/.test($("#calc_source").textContent), "footer version");
   });
 
   const failed = results.filter(r => !r.ok);
