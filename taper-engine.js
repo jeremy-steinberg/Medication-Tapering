@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.9: calculation engine.
+// Medication Tapering Calculator v2.0: calculation engine.
 // Pure functions only: no DOM, no network, no storage. app.js reads the form, calls these and
 // shows the results; tests/test.html checks them directly.
 //
@@ -12,6 +12,9 @@
 //                    "other"   compounded or anything else: given in mg "as labelled", not checked
 //               label is optional free text (e.g. "Prednisone 5 mg"); otherwise one is made up
 //   steps     [{ productId, duration, dose, frequency, pairs: [{ dose, time }] }]
+//               productId COMBINE ("combine", v2.0) makes each dose from all the tablets and
+//               capsules in the list together, with the fewest pieces (combineDose): 9 mg is
+//               1 × 5 mg + 4 × 1 mg tablets; 1700 mg is 4 × 400 mg + 1 × 100 mg capsules.
 //               dose is mg per administration, duration days; time = morning | midday | evening | night
 //               perDay uses dose and frequency; times uses pairs. Both may be present (the page keeps
 //               both so switching style loses nothing); only the one for the style is read.
@@ -28,6 +31,8 @@
   const SPLIT_WORDS = { 1: "whole tablets only", 2: "halves", 4: "quarters" };
   const SMALL_VOLUME_ML = 0.2; // below this a dose is hard to measure accurately
   const EPS = 1e-6;
+  const COMBINE = "combine";
+  const MAX_PIECES = 20; // a combined dose of more pieces than this is refused
 
   // ---- Formatting ----
 
@@ -99,6 +104,62 @@
     return `${base}, ${label}`;
   }
 
+  // ---- Combined strengths (v2.0) ----
+
+  const isSolid = p => (p.type === "tablet" || p.type === "capsule") && isNum(p.strength) && p.strength > 0;
+  const splitOf = p => (p.type === "tablet" ? (SPLITS.includes(p.split) ? p.split : 1) : 1);
+
+  // The fewest pieces of the tablets and capsules in `products` that make `dose` mg:
+  // [{ product, count }] (count in tablets, e.g. 1.5), largest strength first; null if it can't
+  // be made in maxPieces pieces or fewer. A half or quarter tablet counts as a piece. Ties go to
+  // fewer split pieces, then to the larger strengths, then to the product listed first.
+  function combineDose(dose, products, maxPieces) {
+    const cap = maxPieces || MAX_PIECES;
+    const solids = products.filter(isSolid).map((p, order) => ({ p, order, unit: p.strength / splitOf(p), split: splitOf(p) }))
+      .sort((a, b) => b.p.strength - a.p.strength || a.order - b.order);
+    if (!solids.length || !(dose > 0)) return null;
+    let best = null; // { pieces, splits, counts }
+    const counts = new Array(solids.length).fill(0);
+    (function search(i, rest, pieces, splits) {
+      if (best && (pieces > best.pieces || (pieces === best.pieces && splits >= best.splits))) return;
+      if (Math.abs(rest) < 1e-6) {
+        if (!best || pieces < best.pieces || splits < best.splits) best = { pieces, splits, counts: counts.slice() };
+        return;
+      }
+      if (i >= solids.length || rest < 0) return;
+      const x = solids[i];
+      const most = Math.min(Math.floor(r6(rest / x.unit) + 1e-9), (cap - pieces) * x.split);
+      for (let n = most; n >= 0; n--) {
+        const whole = Math.floor(n / x.split);
+        const part = n % x.split ? 1 : 0;
+        if (pieces + whole + part > cap) continue;
+        counts[i] = n;
+        search(i + 1, r6(rest - n * x.unit), pieces + whole + part, splits + part);
+      }
+      counts[i] = 0;
+    })(0, r6(dose), 0, 0);
+    if (!best) return null;
+    return solids.map((x, i) => ({ product: x.p, count: r6(best.counts[i] / x.split) })).filter(x => x.count > EPS);
+  }
+
+  // The step's product: a real one, or for COMBINE a stand-in that lists the solid products.
+  function combinedProduct(products) {
+    return { id: COMBINE, type: "combined", parts: products.filter(isSolid) };
+  }
+  function stepProduct(plan, id) {
+    if (id === COMBINE) return combinedProduct(plan.products);
+    return plan.products[productIndex(plan, id)];
+  }
+  // Products actually used by the steps (a combined step uses every solid product it takes from).
+  function usedIds(plan) {
+    const ids = new Set();
+    for (const st of plan.steps) {
+      if (st.productId !== COMBINE) { ids.add(st.productId); continue; }
+      for (const d of doses(plan.style, st)) for (const x of combineDose(d.dose, plan.products) || []) ids.add(x.product.id);
+    }
+    return ids;
+  }
+
   function productProblems(products) {
     const out = [];
     const add = (index, field, message) => out.push({ product: index, step: null, pair: null, field, message });
@@ -123,6 +184,16 @@
   // { unitsText, below, above }: what the dose comes to and the nearest doses that can be given.
   function undeliverable(dose, p) {
     if (p.type === "other") return null;
+    if (p.type === "combined") {
+      if (combineDose(dose, p.parts)) return null;
+      // Nearest doses that can be made, on the grid of the smallest piece.
+      const unit = Math.min(...p.parts.map(x => x.strength / splitOf(x)));
+      let below = null;
+      let above = null;
+      for (let k = Math.floor(r6(dose / unit) + EPS); k >= 1 && below === null && k > dose / unit - 400; k--) if (r6(k * unit) < dose - EPS && combineDose(r6(k * unit), p.parts)) below = r6(k * unit);
+      for (let k = Math.ceil(r6(dose / unit) - EPS); k < dose / unit + 400 && above === null; k++) if (r6(k * unit) > dose + EPS && combineDose(r6(k * unit), p.parts)) above = r6(k * unit);
+      return { unitsText: null, below, above };
+    }
     let unitMg; // mg in the smallest piece that can be given
     let units;
     if (p.type === "tablet") { unitMg = p.strength / p.split; units = `${formatNumber(dose / p.strength)} of a ${formatMg(p.strength)} tablet`; }
@@ -137,6 +208,9 @@
 
   function deliveryMessage(prefix, dose, p, u) {
     const near = [u.below, u.above].filter(x => x !== null).map(formatMg).join(" or ");
+    if (p.type === "combined") {
+      return `${prefix}: ${formatMg(dose)} can't be made from the tablets and capsules listed in ${MAX_PIECES} pieces or fewer${near ? `. Nearest doses that can be: ${near}` : ""}. Or allow smaller pieces, or add a strength.`;
+    }
     let why;
     const options = [];
     if (p.type === "tablet") {
@@ -180,8 +254,10 @@
     steps.forEach((s, i) => {
       const n = `Step ${i + 1}`;
       let stepOk = true;
-      const pi = productIndex(plan, s.productId);
-      if (pi < 0) { add(i, null, "product", `${n}: choose a product.`); stepOk = false; }
+      const combined = s.productId === COMBINE;
+      const pi = combined ? -2 : productIndex(plan, s.productId);
+      if (combined && !products.some(isSolid)) { add(i, null, "product", `${n}: combined strengths need at least one tablet or capsule product.`); stepOk = false; }
+      else if (pi === -1) { add(i, null, "product", `${n}: choose a product.`); stepOk = false; }
       const need = (field, label, ok, rule) => {
         if (!isNum(s[field])) { add(i, null, field, `${n}: enter the ${label}.`); stepOk = false; }
         else if (!ok(s[field])) { add(i, null, field, `${n}: the ${label} ${rule}.`); stepOk = false; }
@@ -207,7 +283,8 @@
 
       // Only check what can be given once the numbers and the product are sound.
       if (!stepOk || badProduct.has(pi)) return;
-      const product = products[pi];
+      if (combined && products.some((p, k) => (p.type === "tablet" || p.type === "capsule") && badProduct.has(k))) return;
+      const product = stepProduct(plan, s.productId);
       if (style === "times") {
         (s.pairs || []).forEach((p, j) => {
           const u = undeliverable(p.dose, product);
@@ -233,7 +310,7 @@
         out.push(`Step ${i + 1} (${formatMg(daily)} a day) is higher than step ${i} (${formatMg(prev)} a day). Check this is intended.`);
       }
       if (plan.style === "perDay" && s.frequency > 4) out.push(`Step ${i + 1} is ${s.frequency} times a day. Check this is intended.`);
-      const p = plan.products[productIndex(plan, s.productId)];
+      const p = stepProduct(plan, s.productId);
       if (p && p.type === "liquid") {
         const smallest = Math.min(...ds.map(d => d.dose / p.concentration));
         if (smallest < SMALL_VOLUME_ML - EPS) {
@@ -261,7 +338,15 @@
 
   // What one dose is, in the product's units. many = more than one product in the plan, so the
   // strength or concentration has to be named.
+  // A combined dose names every strength: "1 × 5 mg tablet + 4 × 1 mg tablets".
+  function partsPhrase(dose, p) {
+    return combineDose(dose, p.parts).map(x => (x.count < 1 - EPS
+      ? `${formatPortion(x.count)} of a ${formatMg(x.product.strength)} ${x.product.type}`
+      : `${formatPortion(x.count)} × ${formatMg(x.product.strength)} ${plural(x.count, x.product.type)}`)).join(" + ");
+  }
+
   function amountPhrase(dose, p, many) {
+    if (p.type === "combined") return partsPhrase(dose, p);
     if (p.type === "tablet" || p.type === "capsule") {
       const count = dose / p.strength;
       if (!many) return `${formatPortion(count)} ${plural(count, p.type)}`;
@@ -280,6 +365,7 @@
   function dosePhrase(dose, p, many, withLabel) {
     const amount = amountPhrase(dose, p, many);
     const label = withLabel && p.label && p.label.trim() ? `, ${p.label.trim()}` : "";
+    if (p.type === "combined") return `${amount} (${formatMg(dose)})`;
     if (amount) return `${amount} (${formatMg(dose)}${label})`;
     const name = p.label && p.label.trim() ? `, ${p.label.trim()}` : "";
     return `${formatMg(dose)} (as labelled${name})`;
@@ -287,6 +373,7 @@
 
   // Schedule wording: "7.5 mg (1½ × 5 mg tablets)", "5 mg (2.5 mL of 2 mg/mL liquid)", "3.4 mg (as labelled)".
   function scheduleDosage(dose, p) {
+    if (p.type === "combined") return `${formatMg(dose)} (${partsPhrase(dose, p)})`;
     if (p.type === "tablet" || p.type === "capsule") {
       const count = dose / p.strength;
       return `${formatMg(dose)} (${formatPortion(count)} × ${formatMg(p.strength)} ${plural(count, p.type)})`;
@@ -307,21 +394,30 @@
   //   sig            the instructions, steps joined with ", then "
   function calculate(plan) {
     const { style, products, steps } = plan;
-    const used = new Set(steps.map(s => s.productId));
-    const many = used.size > 1;
+    const used = usedIds(plan);
+    const many = used.size > 1 || steps.some(s => s.productId === COMBINE);
     const labels = new Set(products.filter(p => used.has(p.id)).map(p => (p.label || "").trim()));
-    const withLabel = many && labels.size > 1;
+    const withLabel = used.size > 1 && labels.size > 1;
     const sums = new Map(products.map(p => [p.id, { exact: 0, notKept: 0, mg: 0 }]));
     let totalDuration = 0;
     const sig = [];
 
     steps.forEach((s, i) => {
       totalDuration += s.duration;
-      const p = products[productIndex(plan, s.productId)];
-      const t = sums.get(p.id);
+      const p = stepProduct(plan, s.productId);
       const ds = doses(style, s);
       for (const d of ds) {
         const n = d.perDay * s.duration;
+        if (p.type === "combined") {
+          for (const x of combineDose(d.dose, p.parts)) {
+            const tx = sums.get(x.product.id);
+            tx.mg += x.count * x.product.strength * n;
+            tx.exact += x.count * n;
+            tx.notKept += Math.ceil(x.count - EPS) * n;
+          }
+          continue;
+        }
+        const t = sums.get(p.id);
         t.mg += d.dose * n;
         if (p.type === "tablet" || p.type === "capsule") {
           const count = d.dose / p.strength;
@@ -367,7 +463,7 @@
     const rows = [];
     const current = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
     for (const s of plan.steps) {
-      const p = plan.products[productIndex(plan, s.productId)];
+      const p = stepProduct(plan, s.productId);
       const ds = doses(plan.style, s).sort((a, b) => TIMES.indexOf(a.time) - TIMES.indexOf(b.time));
       for (let i = 0; i < s.duration; i++) {
         const date = formatDate(current);
@@ -389,12 +485,12 @@
   // Strengths are always named, so a handout read on its own is clear.
   function buildRanges(plan, startDate) {
     const { style, products, steps } = plan;
-    const used = new Set(steps.map(s => s.productId));
+    const used = usedIds(plan);
     const labels = new Set(products.filter(p => used.has(p.id)).map(p => (p.label || "").trim()));
     const withLabel = used.size > 1 && labels.size > 1;
     const day = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
     return steps.map((s, i) => {
-      const p = products[productIndex(plan, s.productId)];
+      const p = stepProduct(plan, s.productId);
       const ds = doses(style, s);
       const from = formatDate(day);
       day.setDate(day.getDate() + s.duration - 1);
@@ -433,7 +529,7 @@
   }
 
   const api = {
-    STYLES, TYPES, SPLITS, TIMES, SMALL_VOLUME_ML,
+    STYLES, TYPES, SPLITS, TIMES, SMALL_VOLUME_ML, COMBINE, MAX_PIECES, combineDose, combinedProduct,
     formatNumber, formatMg, formatMl, formatPortion, formatDate, parseISODate,
     describeProduct, undeliverable, scheduleDosage, validate, warnings, calculate, buildSchedule, buildRanges, clinicalNote
   };

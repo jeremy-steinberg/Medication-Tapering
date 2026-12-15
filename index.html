@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v2.0 (15 Dec 2026): combined strengths. A dose can now be made from several tablet or capsule strengths together, with the fewest pieces (prednisone 9 mg as 5 mg + 4 × 1 mg; gabapentin 500 mg as 400 mg + 100 mg). The engine finds the combination (combineDose) and names every strength in the sig, handout, schedule and note, with quantities per strength. Steps can choose "Combined strengths"; "Build a taper" combines by default (a tick box turns it off) for every method. -->
 <!-- v1.9 (15 Dec 2026): more medicines. Presets for amitriptyline and nortriptyline (25% of the current dose every 2 weeks at night, NHS SPS step sizes) and gabapentin and pregabalin (10% every 2 weeks, bpac 2024). "Build a taper" can now split the daily total across the day (once at night, twice or three times a day), as evenly as the capsules allow, dropping the midday then the morning dose only at the end, and can flag steps that cut more than a set amount a week (300 mg gabapentin, 50 mg pregabalin). New guidance section for gabapentin and pregabalin, TCA guidance, and sources. -->
 <!-- v1.8 (15 Dec 2026): polish and audit. Phone layout: dose, times a day and days sit side by side in each step (a step is about half as tall at 375 px). Audit fixes in the generators, found by testing thousands of random settings: a start dose that would need more than 10 tablets or capsules is refused with a message (it used to produce empty doses); the first step is never above the starting dose; no repeated or rising steps when rounding (linear and SSRI phases carry on from the dose actually given); a fixed-amount taper never goes below its last dose. Remove buttons name their step or product for screen readers; a shown clinical note hides when anything changes; "Total to Prescribe" (it can be mL); More Info updated. -->
 <!-- v1.7 (15 Dec 2026): outputs. The jsPDF download is replaced by a printable handout built in the page (date ranges, one row per step, strengths always named; optional patient notes, daily tick list on its own pages, and steroid sick-day advice from the ESE/ES 2024 guideline, ticked automatically for the steroid presets or method) and a clinical note to copy into the record (dates, sig, dispense quantities, steps, warnings). No external scripts: the page makes no network calls. -->
@@ -13,8 +14,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Medication Tapering Calculator (v1.9)</title>
-  <link rel="stylesheet" href="styles.css?v=1.9">
+  <title>Medication Tapering Calculator (v2.0)</title>
+  <link rel="stylesheet" href="styles.css?v=2.0">
 </head>
 <body>
 <div id="taperingCalculator">
@@ -27,7 +28,7 @@
     <p>Welcome to the Medication Tapering Calculator. This tool is designed to assist doctors in creating tapering schedules when prescribing.</p>
     <p><strong>Products:</strong> list what will be dispensed. Tablets can be limited to whole tablets, halves or quarters; capsules are whole only; liquids are entered in mg/mL and measured to the step you choose (0.1 mL with a 1 mL oral syringe, for example); "other" covers compounded products, given in mg as labelled. With more than one product, each step picks its own, so a taper can move from a higher-strength tablet to a lower one, or on to a liquid for the last small doses.</p>
     <p><strong>NZ products:</strong> optionally fill in the strengths and forms on the NZ market for prednisone, prednisolone oral liquid, citalopram, escitalopram, fluoxetine, paroxetine, sertraline, venlafaxine, amitriptyline, nortriptyline, gabapentin or pregabalin. Products are named by medicine, not brand. Each sets the splitting its data sheet supports and shows where the facts come from. Check them against the product dispensed, and remove strengths you won't use.</p>
-    <p><strong>Build a taper:</strong> optional. Suggests steps from the products entered: the chapter 46 SSRI taper, the ESE/Endocrine Society 2024 steroid taper, a percentage of the current dose, or the same amount each time, once a day or split across the day. Clinical guidance and sources are at the bottom of the page.</p>
+    <p><strong>Build a taper:</strong> optional. Suggests steps from the products entered: the chapter 46 SSRI taper, the ESE/Endocrine Society 2024 steroid taper, a percentage of the current dose, or the same amount each time, once a day or split across the day. With two or more tablet or capsule strengths, a dose can combine them with the fewest pieces (9 mg as 5 mg + 4 × 1 mg); steps can also choose "Combined strengths" by hand. Clinical guidance and sources are at the bottom of the page.</p>
     <p><strong>Dosing:</strong> the same dose a number of times a day, or different doses at set times of day. Doses are always entered in mg and are checked against the product chosen.</p>
     <p><strong>Handout and note:</strong> print a schedule for the patient with date ranges (and, if wanted, a daily tick list), or copy a note for the clinical record. The PDF download of earlier versions is replaced by printing ("Save as PDF" makes a file).</p>
     <p>Please ensure accurate input of medication strengths and dosages to generate a precise tapering plan. Remember, this calculator is a guide only.</p>
@@ -57,6 +58,7 @@
           </select></div>
         <div class="input-group tc-gen-ssri"><label for="genDrug">Medicine:</label>
           <select id="genDrug" class="tc-select"></select></div>
+        <div class="input-group tc-check tc-gen-all"><label for="genCombine"><input type="checkbox" id="genCombine" checked> Combine strengths in one dose (fewest tablets or capsules, e.g. 9 mg as 5 mg + 4 × 1 mg)</label></div>
         <div class="input-group"><label for="genStart">Current dose (mg a day):</label><input type="number" id="genStart" inputmode="decimal" min="0" step="any"></div>
         <div class="input-group tc-gen-ssri"><label for="genLinearStep">Reduce by (mg) until the minimum dose:</label><input type="number" id="genLinearStep" inputmode="decimal" min="0" step="any"></div>
         <div class="input-group tc-gen-ssri"><label for="genLinearEvery">Days at each dose until then:</label><input type="number" id="genLinearEvery" inputmode="numeric" min="1" step="1" value="28"></div>
@@ -204,7 +206,7 @@
 
   <div id="calc_source">
     <p>Calculator written by Dr Jeremy Steinberg, GP, Auckland, <a href="https://www.jackofallorgans.com/contact" target="_top">contact</a> for suggestions.</p>
-    <p>Medication Tapering Calculator v1.9, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
+    <p>Medication Tapering Calculator v2.0, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
   </div>
 </div>
 
@@ -272,10 +274,10 @@
   </div>
 </template>
 
-<script src="taper-engine.js?v=1.9"></script>
-<script src="products.js?v=1.9"></script>
-<script src="generators.js?v=1.9"></script>
-<script src="app.js?v=1.9"></script>
-<script src="frame-height.js?v=1.9"></script>
+<script src="taper-engine.js?v=2.0"></script>
+<script src="products.js?v=2.0"></script>
+<script src="generators.js?v=2.0"></script>
+<script src="app.js?v=2.0"></script>
+<script src="frame-height.js?v=2.0"></script>
 </body>
 </html>

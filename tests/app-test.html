@@ -274,7 +274,7 @@
     ok(/take 10 mg a day/.test(h.textContent) && /call 111/.test(h.textContent), "sick-day advice");
     const ticks = Array.from(h.querySelectorAll(".tc-h-ticktable tbody tr")).map(tr => tr.cells[0].textContent);
     eq(ticks, ["27-02-2027", "28-02-2027", "01-03-2027", "02-03-2027", "03-03-2027"], "one line a day across the month end");
-    ok(/v1\.9 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
+    ok(/v2\.0 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
   });
 
   await test("Clinical note: copied, shown, and includes dates, sig, dispense and steps", async () => {
@@ -357,7 +357,7 @@
     choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
     click("#addTaperStepButton");
     const names = Array.from(steps()[0].querySelector(".tc-product-select").options).map(o => o.text);
-    eq(names, ["Product 1: 20 mg tablet, Prednisone", "Product 2: 5 mg tablet, Prednisone", "Product 3: 2.5 mg tablet, Prednisone", "Product 4: 1 mg tablet, Prednisone"], "names");
+    eq(names, ["Product 1: 20 mg tablet, Prednisone", "Product 2: 5 mg tablet, Prednisone", "Product 3: 2.5 mg tablet, Prednisone", "Product 4: 1 mg tablet, Prednisone", "Combined strengths: fewest tablets or capsules"], "names (and the combined option, v2.0)");
   });
 
   await test("Build a taper: SSRI preset fills the medicine; preview then replace the steps", () => {
@@ -402,7 +402,7 @@
     click("#genPreviewButton"); click("#genApplyButton");
     ok($("#formMessages").hidden, "no problems");
     eq(products().length, 4, "three capsule strengths and an 'other' product");
-    ok(/^Take 1 × 150 mg capsule \(150 mg, Venlafaxine XR\)|^Take 1 capsule \(150 mg\)/.test(out().sig), "sig starts at 150 mg");
+    ok(/^Take 1 × 150 mg capsule \(150 mg\) once a day for 28 days, then 1 × 150 mg capsule \+ 1 × 37\.5 mg capsule \(187\.5 mg\)|^Take 1 × 150 mg capsule \(150 mg\) once a day for 28 days, then 1 × 75 mg capsule \+ 1 × 37\.5 mg capsule \(112\.5 mg\)/.test(out().sig), "sig starts at 150 mg, then combines strengths: " + out().sig.slice(0, 160));
   });
 
   await test("Gabapentin preset (v1.9): three times a day, applied in the set-times style", () => {
@@ -419,6 +419,21 @@
     eq(steps()[0].querySelectorAll(".doseTimePair").length, 3, "three doses on day 1");
     eq(steps()[steps().length - 1].querySelectorAll(".doseTimePair").length, 1, "one dose at the end");
     ok(/^Take 1 × 300 mg capsule \(300 mg\) in the morning and 1 × 300 mg capsule \(300 mg\) at midday and 1 × 300 mg capsule \(300 mg\) at night for 14 days/.test(out().sig), "sig: " + out().sig.slice(0, 120));
+  });
+
+  await test("Combined strengths (v2.0): ticked by default; unticked gives one strength a step", () => {
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    ok($("#genCombine").checked, "ticked by default");
+    type($("#genStart"), 10); click("#genPreviewButton");
+    ok(/Combined: 1 × 5 mg tablet \+ 4 × 1 mg tablets/.test($("#genPreview tbody").textContent), "preview: " + $$("#genPreview tbody tr")[1].textContent);
+    click("#genApplyButton");
+    eq(steps()[1].querySelector(".tc-product-select").value, "combine", "step uses combined strengths");
+    ok(/then 1 × 5 mg tablet \+ 4 × 1 mg tablets \(9 mg\)/.test(out().sig), "sig");
+    ok(/5 mg tablets/.test(out().total) && /1 mg tablets/.test(out().total), "quantities per strength: " + out().total);
+    $("#genCombine").checked = false; $("#genCombine").dispatchEvent(new W.Event("change", { bubbles: true }));
+    click("#genPreviewButton"); click("#genApplyButton");
+    ok(steps().every(s => s.querySelector(".tc-product-select").value !== "combine"), "no combined steps when unticked");
+    ok(/then 9 × 1 mg tablets \(9 mg\)/.test(out().sig), "9 mg from one strength: " + out().sig.slice(0, 200));
   });
 
   await test("Pregabalin then venlafaxine: the second preset resets the builder", () => {
@@ -448,7 +463,8 @@
     ok($("#formMessages").hidden, "no problems");
     eq(steps().length, 18, "40 mg to 1 mg");
     eq(out().duration, String(4 * 7 + 9 * 14 + 5 * 28), "duration");
-    ok(/^Take 2 × 20 mg tablets \(40 mg\) once a day for 7 days, then 7 × 5 mg tablets \(35 mg\)/.test(out().sig), "sig");
+    ok(/^Take 2 × 20 mg tablets \(40 mg\) once a day for 7 days, then 1 × 20 mg tablet \+ 3 × 5 mg tablets \(35 mg\)/.test(out().sig), "sig: " + out().sig.slice(0, 120));
+    ok(/, then 1 × 5 mg tablet \+ 4 × 1 mg tablets \(9 mg\) once a day for 14 days/.test(out().sig), "9 mg is 5 mg + 4 × 1 mg");
   });
 
   await test("Guidance: every section names its source; the SSRI method opens antidepressant guidance", () => {
@@ -483,8 +499,8 @@
     const d = new Date();
     const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     eq($("#startDatePicker").value, iso, "start date");
-    ok(/\(v1\.9\)/.test(D.title), "title version");
-    ok(/v1\.9, revised/.test($("#calc_source").textContent), "footer version");
+    ok(/\(v2\.0\)/.test(D.title), "title version");
+    ok(/v2\.0, revised/.test($("#calc_source").textContent), "footer version");
   });
 
   const failed = results.filter(r => !r.ok);

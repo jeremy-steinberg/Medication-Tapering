@@ -417,6 +417,7 @@
         : m === "percentage" ? { products, start, percent: any([5, 10, 25, 50]), every: 14, stopBelow: any([0.1, 0.5, 1, 5]), allowOther: rnd() < 0.5 }
         : m === "ssri" ? { products, drug: any(Object.keys(G.TABLE_46_1)), start, linearStep: any([5, 10, 25]), linearEvery: 28, tailEvery: 21 }
         : { products, start, stepAbove40: any([5, 10]), every10to20: 14, every5to10: 14, below5: any(["continue", "hold"]) };
+      o.combine = rnd() < 0.5; // v2.0: half the runs combine strengths
       const r = G[m](o);
       if (r.error) continue;
       checked++;
@@ -542,6 +543,63 @@
   test("Linear with times splits too (gabapentin 300 mg less every week)", () => {
     const r = G.linear({ products: GABA, start: 1200, step: 300, every: 7, end: 300, times: TDS });
     expectEq(r.steps.map(pairsText), ["m400 m400 n400", "m300 m300 n300", "m200 m200 n200", "m100 m100 n100"]);
+  });
+
+  // ---- Combined strengths (v2.0) ----
+  const PRED = [{ id: "a", type: "tablet", strength: 20, split: 1 }, { id: "b", type: "tablet", strength: 5, split: 1 }, { id: "c", type: "tablet", strength: 2.5, split: 1 }, { id: "d", type: "tablet", strength: 1, split: 1 }];
+  const combo = (d, ps, max) => (E.combineDose(d, ps, max) || []).map(x => [x.product.strength, x.count]);
+  test("combineDose: fewest pieces across strengths", () => {
+    expectEq(combo(9, PRED), [[5, 1], [1, 4]], "9 = 5 + 4 × 1");
+    expectEq(combo(17.5, PRED), [[5, 3], [2.5, 1]], "17.5 = 3 × 5 + 2.5");
+    expectEq(combo(37.5, PRED), [[20, 1], [5, 3], [2.5, 1]]);
+    expectEq(combo(40, PRED), [[20, 2]]);
+    expectEq(combo(1700, GABA), [[400, 4], [100, 1]], "gabapentin 1700 = 4 × 400 + 100");
+    expectEq(combo(600, GABA), [[300, 2]], "600 = 2 × 300, not 400 + 2 × 100");
+    expectEq(E.combineDose(0.5, PRED), null, "can't be made");
+    expectEq(E.combineDose(25, [PRED[3]], 10), null, "more pieces than allowed");
+    const FLU = [{ id: "c", type: "capsule", strength: 20 }, { id: "t", type: "tablet", strength: 20, split: 2 }];
+    expectEq(E.combineDose(30, FLU).map(x => [x.product.id, x.count]), [["c", 1], ["t", 0.5]], "capsule + half a dispersible tablet");
+    expectEq(E.combineDose(20, FLU).map(x => x.product.id), ["c"], "a tie goes to the product listed first");
+    const halves = [{ id: "s100", type: "tablet", strength: 100, split: 1 }, { id: "s50", type: "tablet", strength: 50, split: 2 }];
+    expectEq(E.combineDose(125, halves).map(x => [x.product.strength, x.count]), [[100, 1], [50, 0.5]], "sertraline 125 = 100 + ½ × 50");
+  });
+  test("Combined steps: valid, sig names every strength, quantities per product, note and schedule", () => {
+    const plan = perDay(PRED, [st("combine", 9, 1, 14), st("combine", 7.5, 1, 14)]);
+    expectEq(E.validate(plan), []);
+    const r = E.calculate(plan);
+    expectEq(r.sig, "Take 1 × 5 mg tablet + 4 × 1 mg tablets (9 mg) once a day for 14 days, then 1 × 5 mg tablet + 1 × 2.5 mg tablet (7.5 mg) once a day for 14 days");
+    expectEq(r.totalText, "28 × 5 mg tablets, 14 × 2.5 mg tablets, 56 × 1 mg tablets");
+    expectEq(E.buildSchedule(plan, new Date(2027, 0, 1))[0].dosage, "9 mg (1 × 5 mg tablet + 4 × 1 mg tablets)");
+    ok(/9 mg a day: 1 × 5 mg tablet \+ 4 × 1 mg tablets \(9 mg\) once a day/.test(E.clinicalNote(plan, new Date(2027, 0, 1), {})), "note");
+    const times = { style: "times", products: GABA, steps: [{ productId: "combine", duration: 7, pairs: [{ dose: 500, time: "morning" }, { dose: 600, time: "night" }] }] };
+    expectEq(E.validate(times), []);
+    expectEq(E.calculate(times).totalText, "7 × 400 mg capsules, 14 × 300 mg capsules, 7 × 100 mg capsules");
+    const bad = E.validate(perDay(PRED, [st("combine", 0.5, 1, 1)]));
+    ok(/0\.5 mg can't be made from the tablets and capsules listed.*Nearest doses that can be: 1 mg/.test(bad[0].message), bad[0].message);
+    ok(/need at least one tablet or capsule/.test(E.validate(perDay([liq(2, 0.1)], [st("combine", 2, 1, 1)]))[0].message), "combined needs a solid");
+  });
+  test("Generators with combine: prednisone 40 mg uses 5 mg + 1 mg tablets together; without it, one strength", () => {
+    const o = { products: PRED, start: 40, stepAbove40: 10, every10to20: 14, every5to10: 14, below5: "continue" };
+    const r = G.steroid({ ...o, combine: true });
+    const plan = perDay(PRED, r.steps.map(s => st(s.productId, s.dose, 1, s.duration)));
+    expectEq(E.validate(plan), []);
+    ok(/then 1 × 5 mg tablet \+ 4 × 1 mg tablets \(9 mg\)/.test(E.calculate(plan).sig), "9 mg combined");
+    expectEq(doses(r), doses(G.steroid(o)), "same doses either way");
+    ok(G.steroid(o).steps.every(s => s.productId !== "combine"), "no combine unless asked");
+    ok(G.steroid({ ...o, products: [PRED[1]], combine: true }).steps.every(s => s.productId === "b"), "one strength: nothing to combine");
+  });
+  test("Generators with combine: gabapentin tds, each dose made from mixed capsules", () => {
+    const r = G.percentage({ products: GABA, start: 1800, percent: 10, every: 14, stopBelow: 100, times: TDS, combine: true });
+    expectEq(doses(r)[1], 1700);
+    expectEq(r.steps[1].pairs.map(x => x.dose), [600, 500, 600]);
+    const plan = { style: "times", products: GABA, steps: r.steps.map(s => ({ productId: s.productId, duration: s.duration, pairs: s.pairs })) };
+    expectEq(E.validate(plan), []);
+    ok(/then 2 × 300 mg capsules \(600 mg\) in the morning and 1 × 400 mg capsule \+ 1 × 100 mg capsule \(500 mg\) at midday/.test(E.calculate(plan).sig), E.calculate(plan).sig.slice(0, 300));
+  });
+  test("Generators with combine: venlafaxine 225 mg falls through 187.5 and 112.5 mg made from two capsules", () => {
+    const VEN = [{ id: "v150", type: "capsule", strength: 150 }, { id: "v75", type: "capsule", strength: 75 }, { id: "v37", type: "capsule", strength: 37.5 }];
+    const r = G.percentage({ products: VEN, start: 225, percent: 10, every: 28, stopBelow: 37.5, combine: true });
+    expectEq(doses(r), [225, 187.5, 150, 112.5, 75, 37.5]);
   });
 
   // ---- Dates ----
