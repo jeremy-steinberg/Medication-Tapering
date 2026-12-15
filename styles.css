@@ -1,4 +1,4 @@
-/* Medication Tapering Calculator v1.7. Every rule is scoped to #taperingCalculator except the page
+/* Medication Tapering Calculator v1.8. Every rule is scoped to #taperingCalculator except the page
    reset, which only affects this document (the calculator runs in its own iframe on the site).
    Do not size anything with vh or a percentage of the viewport: inside the iframe the viewport is
    the frame, so the frame height would never settle (see frame-height.js). */
@@ -296,7 +296,19 @@ body { padding: 4px; } /* room for the container's shadow */
   #taperingCalculator form,
   #taperingCalculator .resultsBox,
   #taperingCalculator .scheduleStartBox { padding: 14px; }
-  #taperingCalculator .taperStep { grid-template-columns: 1fr; padding: 12px; }
+  /* Steps on a phone: dose, times a day and days side by side, so a long taper stays short. */
+  #taperingCalculator .taperStep { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; padding: 10px; margin-bottom: 12px; }
+  #taperingCalculator .taperStep .tc-for-many { grid-column: 1 / -1; }
+  #taperingCalculator .taperStep .input-group { margin-bottom: 6px; }
+  #taperingCalculator .taperStep label { font-size: 13px; line-height: 1.25; min-height: 2.5em; display: flex; align-items: flex-end; margin-bottom: 3px; }
+  #taperingCalculator .taperStep .tc-for-many label { min-height: 0; }
+  #taperingCalculator .taperStep input[type="number"],
+  #taperingCalculator .taperStep .tc-select { margin-bottom: 4px; padding: 0 8px; }
+  #taperingCalculator .taperStep .tc-select { padding-right: 26px; }
+  #taperingCalculator .taperStep .tc-step-head { margin-bottom: 4px; }
+  #taperingCalculator .taperStep .removeButtonContainer button { margin: 2px 0 0; padding: 6px 10px; font-size: 14px; }
+  #taperingCalculator .doseTimePair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  #taperingCalculator .doseTimePair .tc-remove-pair { grid-column: 1 / -1; margin: 0 0 6px; padding: 6px 10px; font-size: 14px; }
 }
 
 /* Credit and version */

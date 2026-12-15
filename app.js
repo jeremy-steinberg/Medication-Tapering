@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.7: page logic (products, steps, results, handout, clinical note).
+// Medication Tapering Calculator v1.8: page logic (products, steps, results, handout, clinical note).
 // Calculations are in taper-engine.js. Nothing entered leaves the browser.
 (function () {
   "use strict";
@@ -77,6 +77,7 @@
       el.querySelector(".tc-strength").previousElementSibling.textContent = type === "capsule" ? "Capsule strength (mg):" : "Tablet strength (mg):";
       el.querySelector(".tc-product-name").textContent = productName(el, i);
       el.querySelector(".tc-remove-product").hidden = els.length < 2;
+      el.querySelector(".tc-remove-product").setAttribute("aria-label", `Remove product ${i + 1}`);
     });
     const options = els.map((el, i) => ({ id: el.dataset.id, text: productName(el, i) }));
     for (const sel of $$(".tc-product-select")) {
@@ -167,7 +168,10 @@
   // ---- Steps ----
 
   function renumberSteps() {
-    stepEls().forEach((el, i) => { el.querySelector(".tc-step-name").textContent = `Step ${i + 1}`; });
+    stepEls().forEach((el, i) => {
+      el.querySelector(".tc-step-name").textContent = `Step ${i + 1}`;
+      el.querySelector(".tc-remove-step").setAttribute("aria-label", `Remove step ${i + 1}`);
+    });
   }
 
   function addStep() {
@@ -611,6 +615,16 @@
     });
 
     // A corrected field stops being marked as a problem.
+    // A shown clinical note goes stale as soon as anything else changes.
+    const staleNote = e => {
+      if (e.target.id === "clinicalNote" || $("#noteBox").hidden) return;
+      $("#noteBox").hidden = true;
+      $("#copyStatus").hidden = true;
+    };
+    $("#taperingCalculator").addEventListener("input", staleNote);
+    $("#taperingCalculator").addEventListener("change", staleNote);
+    $("#taperingCalculator").addEventListener("click", e => { if (e.target.closest(".tc-remove-step, .tc-remove-product, .tc-remove-pair, #addTaperStepButton, #genApplyButton")) staleNote(e); });
+
     $("#taperingCalculator").addEventListener("input", e => {
       if (e.target.classList.contains("tc-invalid")) {
         e.target.classList.remove("tc-invalid");

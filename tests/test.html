@@ -379,6 +379,43 @@
     ok(/days at each dose from 20 to 10 mg/.test(G.steroid({ ...steroidOpts(30), every10to20: NaN }).error), "missing setting named");
   });
 
+  test("Generators never start above the dose, never repeat or rise, and refuse a start that needs more than 10 tablets (v1.8 audit)", () => {
+    expectEq(doses(G.linear({ products: [tab(25, 4, "q")], start: 30, step: 2.5, every: 7, end: 10 })), [25, 18.75, 12.5], "30 mg isn't possible: starts at 25, not 31.25, and no repeats");
+    expectEq(doses(G.linear({ products: [tab(50, 4, "q")], start: 100, step: 10, every: 7, end: 10 })), [100, 87.5, 75, 62.5, 50, 37.5, 25, 12.5], "no repeated 50 mg");
+    const flu = G.ssri({ products: [tab(20, 1, "a"), cap(100, "b")], drug: "fluvoxamine", start: 200, linearStep: 5, linearEvery: 28, tailEvery: 21 });
+    ok(falling(flu), `falling: ${doses(flu)}`);
+    ok(/more than|10 tablets/.test(G.steroid({ products: [cap(0.5, "c")], start: 10, stepAbove40: 10, every10to20: 14, every5to10: 14, below5: "continue" }).error), "10 mg as 0.5 mg capsules refused");
+    ok(/10 tablets/.test(G.linear({ products: [cap(1, "c")], start: 25, step: 25, every: 7, end: 10 }).error), "25 mg as 1 mg capsules refused");
+  });
+  test("Generators: 3000 random settings give falling, deliverable, valid steps (seeded)", () => {
+    let seed = 1;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const any = a => a[Math.floor(rnd() * a.length)];
+    let checked = 0;
+    for (let i = 0; i < 3000; i++) {
+      const products = [];
+      for (let j = 0, n = 1 + Math.floor(rnd() * 3); j < n; j++) {
+        const t = any(["tablet", "tablet", "capsule", "liquid"]);
+        products.push(t === "liquid" ? { id: `p${j}`, type: t, concentration: any([1, 2, 4, 5, 20]), measure: any([0.05, 0.1, 0.2, 0.5, 1]) }
+          : { id: `p${j}`, type: t, strength: any([0.5, 1, 2.5, 5, 10, 20, 25, 37.5, 50, 75, 100, 150]), split: t === "tablet" ? any([1, 2, 4]) : undefined });
+      }
+      const start = any([1, 2.5, 5, 7.5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 150, 200]);
+      const m = any(["linear", "percentage", "ssri", "steroid"]);
+      const o = m === "linear" ? { products, start, step: any([0.5, 1, 2.5, 5, 10, 25]), every: 7, end: Math.min(start, any([0.5, 1, 2.5, 5, 10])) }
+        : m === "percentage" ? { products, start, percent: any([5, 10, 25, 50]), every: 14, stopBelow: any([0.1, 0.5, 1, 5]), allowOther: rnd() < 0.5 }
+        : m === "ssri" ? { products, drug: any(Object.keys(G.TABLE_46_1)), start, linearStep: any([5, 10, 25]), linearEvery: 28, tailEvery: 21 }
+        : { products, start, stepAbove40: any([5, 10]), every10to20: 14, every5to10: 14, below5: any(["continue", "hold"]) };
+      const r = G[m](o);
+      if (r.error) continue;
+      checked++;
+      const d = doses(r);
+      if (!(d.every(x => x > 0 && Number.isFinite(x)) && falling(r) && r.steps.length <= 60 && d[0] <= start + 1e-6)) throw new Error(`${m} ${JSON.stringify(o)} gave ${d}`);
+      const v = E.validate(asPlan(products, r));
+      if (v.length) throw new Error(`${m} ${JSON.stringify(o)}: ${v[0].message}`);
+    }
+    ok(checked > 2000, `checked ${checked}`);
+  });
+
   test("SSRI: Table 46-1 liquid volumes are reproduced (0.1 mL measuring)", () => {
     for (const drug of ["citalopram", "escitalopram", "fluoxetine", "paroxetine"]) {
       const t = G.TABLE_46_1[drug];

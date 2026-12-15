@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.7: taper generators (pure functions, no DOM).
+// Medication Tapering Calculator v1.8: taper generators (pure functions, no DOM).
 // Each generator suggests once-a-day steps from the products entered; the page puts them in the
 // taper table, where everything stays editable and is checked again like any hand-made step.
 //
@@ -78,11 +78,12 @@
   function nearestBelow(target, below, products) {
     const c = candidates(target, products).filter(x => x.dose < below - EPS);
     // also consider the next lower doses when rounding up hit the ceiling
-    if (!c.length) {
+    if (!c.length && Number.isFinite(below)) {
       for (const p of usable(products)) {
         const u = unitOf(p);
         const n = Math.ceil(r6(below / u) - EPS) - 1;
-        if (n >= 1) c.push({ dose: r6(n * u), productId: p.id, units: unitsFor(r6(n * u), p) });
+        const dose = r6(n * u);
+        if (n >= 1 && (p.type === "liquid" || unitsFor(dose, p) <= MAX_UNITS + EPS)) c.push({ dose, productId: p.id, units: unitsFor(dose, p) });
       }
     }
     if (!c.length) return null;
@@ -95,6 +96,14 @@
     c.sort((a, b) => score(a) - score(b) || b.dose - a.dose || a.units - b.units);
     return c[0];
   }
+
+  // The best dose for a step: exactly the target if a product gives it, else the nearest dose
+  // below the previous step (never a rise, never more than 10 tablets or capsules).
+  const pickBelow = (target, prev, products) =>
+    (target < prev - EPS && exact(target, products)) || nearestBelow(target, prev, products);
+  // The first step may not be above the starting dose.
+  const firstPrev = start => r6(start) + 2 * EPS;
+  const cantStart = start => `${fmt(start)} mg can't be given with these products in 10 tablets or capsules or fewer. Add a higher strength (or a liquid).`;
 
   function checkCommon(o, needed) {
     for (const [k, label] of needed) {
@@ -113,14 +122,18 @@
     const steps = [];
     const notes = [];
     let target = o.start;
-    let prev = Infinity;
+    let prev = firstPrev(o.start);
     while (target >= o.end - EPS && steps.length < MAX_STEPS) {
-      const pick = exact(target, o.products) || nearestBelow(target, prev, o.products);
-      if (!pick) break;
+      const pick = pickBelow(target, prev, o.products);
+      if (!pick) {
+        if (!steps.length) return { steps: [], notes: [], needOther: [], error: cantStart(o.start) };
+        break;
+      }
+      if (steps.length && pick.dose < o.end - EPS) { notes.push(`${fmt(target)} mg can't be given with these products, and the next dose down (${fmt(pick.dose)} mg) is below the last dose, so the taper stops at ${fmt(prev)} mg.`); break; }
       if (Math.abs(pick.dose - target) > EPS) notes.push(`${fmt(target)} mg can't be given with these products; ${fmt(pick.dose)} mg is used instead.`);
       steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration: o.every });
       prev = pick.dose;
-      target = r6(target - o.step);
+      target = r6(Math.min(target, prev) - o.step); // carry on from the dose given if it was rounded down
     }
     if (steps.length >= MAX_STEPS) notes.push(`Stopped at ${MAX_STEPS} steps.`);
     return { steps, notes, needOther: [], error: steps.length ? null : "No step could be made with these products." };
@@ -138,7 +151,7 @@
     const steps = [];
     const notes = [];
     const needOther = [];
-    let prev = Infinity;
+    let prev = firstPrev(o.start);
     const push = (target) => {
       let pick = (target < prev - EPS && exact(target, o.products)) || nearestBelow(target, prev, o.products);
       if (o.allowOther && steps.length) {
@@ -159,7 +172,7 @@
       return true;
     };
     let dose = o.start;
-    if (!push(dose)) return { steps: [], notes: [], needOther: [], error: "No step could be made with these products." };
+    if (!push(dose)) return { steps: [], notes: [], needOther: [], error: cantStart(o.start) };
     // Optional linear phase.
     if (isNum(o.linearTo) && isNum(o.linearStep) && o.linearStep > 0) {
       while (prev - o.linearStep >= o.linearTo - EPS && steps.length < MAX_STEPS) {
@@ -194,18 +207,18 @@
     const steps = [];
     const notes = [];
     const needOther = [];
-    let prev = Infinity;
+    let prev = firstPrev(o.start);
 
     // 1. Linear reductions to the minimum effective dose (the start dose counts as the first step).
     if (o.start > t.min + EPS) {
       if (!(isNum(o.linearStep) && o.linearStep > 0)) return { steps: [], notes: [], needOther: [], error: "Enter the linear reduction." };
       let target = o.start;
       while (target > t.min + EPS && steps.length < MAX_STEPS) {
-        const pick = exact(target, products) || nearestBelow(target, prev, products);
-        if (!pick) return { steps: [], notes: [], needOther: [], error: `${fmt(target)} mg can't be given with these products.` };
+        const pick = pickBelow(target, prev, products);
+        if (!pick) return { steps: [], notes: [], needOther: [], error: steps.length ? `No dose between ${fmt(t.min)} and ${fmt(prev)} mg can be given with these products.` : cantStart(o.start) };
         steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration: o.linearEvery });
         prev = pick.dose;
-        target = Math.max(t.min, r6(target - o.linearStep));
+        target = Math.max(t.min, r6(Math.min(target, prev) - o.linearStep));
       }
       notes.push(`Linear reductions of ${fmt(o.linearStep)} mg every ${o.linearEvery} days down to the minimum dose: at this stage the main risk is relapse, not withdrawal (chapter 46). Longer gaps may suit people with past withdrawal problems or long treatment.`);
     } else if (o.start < t.min - EPS) {
@@ -286,11 +299,12 @@
     const everyOf = b => (b.above === 10 ? o.every10to20 : b.above === 5 ? o.every5to10 : b.every);
     const steps = [];
     const notes = [];
-    let prev = Infinity;
+    let prev = firstPrev(o.start);
     let target = o.start;
     while (steps.length < MAX_STEPS) {
-      const pick = exact(target, o.products) || nearestBelow(target, prev, o.products);
+      const pick = pickBelow(target, prev, o.products);
       if (!pick) {
+        if (!steps.length) return { steps: [], notes: [], needOther: [], error: cantStart(o.start) };
         notes.push(`No dose below ${fmt(prev)} mg can be given with these products, so the taper stops there. Add a 1 mg tablet or a liquid to go further.`);
         break;
       }

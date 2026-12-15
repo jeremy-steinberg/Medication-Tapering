@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v1.8 (15 Dec 2026): polish and audit. Phone layout: dose, times a day and days sit side by side in each step (a step is about half as tall at 375 px). Audit fixes in the generators, found by testing thousands of random settings: a start dose that would need more than 10 tablets or capsules is refused with a message (it used to produce empty doses); the first step is never above the starting dose; no repeated or rising steps when rounding (linear and SSRI phases carry on from the dose actually given); a fixed-amount taper never goes below its last dose. Remove buttons name their step or product for screen readers; a shown clinical note hides when anything changes; "Total to Prescribe" (it can be mL); More Info updated. -->
 <!-- v1.7 (15 Dec 2026): outputs. The jsPDF download is replaced by a printable handout built in the page (date ranges, one row per step, strengths always named; optional patient notes, daily tick list on its own pages, and steroid sick-day advice from the ESE/ES 2024 guideline, ticked automatically for the steroid presets or method) and a clinical note to copy into the record (dates, sig, dispense quantities, steps, warnings). No external scripts: the page makes no network calls. -->
 <!-- v1.6 (15 Dec 2026): clinical content. "Build a taper" gains the prednisone/prednisolone taper from the ESE/Endocrine Society 2024 guideline (Table 4: weekly cuts above 20 mg, 2.5 mg then 1 mg cuts, 1 mg every 4 weeks from 5 mg, or hold at 5 mg). New "Clinical guidance and sources" section: antidepressant withdrawal vs relapse and what to do (chapter 46, NHS SPS); steroid withdrawal syndrome, morning cortisol, sick-day rules and adrenal crisis (ESE/ES 2024, read in full); sources with editions and dates; independent-tool notice. Choosing a medicine opens its guidance. -->
 <!-- v1.5 (15 Dec 2026): "Build a taper" suggests once-a-day steps from the products entered: the same amount each time, a percentage of the current dose (hyperbolic), or the chapter 46 SSRI taper (linear to the minimum dose, then Table 46-1). Preview first; the steps replace the schedule and stay editable. Doses no product can give get an "other" product (liquid or compounded from a pharmacy). Product names now always show the strength, so products of one brand can be told apart. -->
@@ -11,8 +12,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Medication Tapering Calculator (v1.7)</title>
-  <link rel="stylesheet" href="styles.css?v=1.7">
+  <title>Medication Tapering Calculator (v1.8)</title>
+  <link rel="stylesheet" href="styles.css?v=1.8">
 </head>
 <body>
 <div id="taperingCalculator">
@@ -24,7 +25,7 @@
   <div id="infoBar" hidden>
     <p>Welcome to the Medication Tapering Calculator. This tool is designed to assist doctors in creating tapering schedules when prescribing.</p>
     <p><strong>Products:</strong> list what will be dispensed. Tablets can be limited to whole tablets, halves or quarters; capsules are whole only; liquids are entered in mg/mL and measured to the step you choose (0.1 mL with a 1 mL oral syringe, for example); "other" covers compounded products, given in mg as labelled. With more than one product, each step picks its own, so a taper can move from a higher-strength tablet to a lower one, or on to a liquid for the last small doses.</p>
-    <p><strong>NZ products:</strong> optionally fill in the NZ brands and strengths for prednisone, prednisolone oral liquid, citalopram, escitalopram, fluoxetine, paroxetine or sertraline. Each sets the splitting its data sheet supports and shows where the facts come from. Check them, and remove strengths you won't use.</p>
+    <p><strong>NZ products:</strong> optionally fill in the strengths and forms on the NZ market for prednisone, prednisolone oral liquid, citalopram, escitalopram, fluoxetine, paroxetine, sertraline or venlafaxine. Products are named by medicine, not brand. Each sets the splitting its data sheet supports and shows where the facts come from. Check them against the product dispensed, and remove strengths you won't use.</p>
     <p><strong>Build a taper:</strong> optional. Suggests steps from the products entered: the chapter 46 SSRI taper, the ESE/Endocrine Society 2024 steroid taper, a percentage of the current dose, or the same amount each time. Clinical guidance and sources are at the bottom of the page.</p>
     <p><strong>Dosing:</strong> the same dose a number of times a day, or different doses at set times of day. Doses are always entered in mg and are checked against the product chosen.</p>
     <p><strong>Handout and note:</strong> print a schedule for the patient with date ranges (and, if wanted, a daily tick list), or copy a note for the clinical record. The PDF download of earlier versions is replaced by printing ("Save as PDF" makes a file).</p>
@@ -104,7 +105,7 @@
 
   <div class="resultsBox" aria-live="polite">
     <h2>Results:</h2>
-    <p>Total Tablets to Prescribe: <span id="totalTablets"></span></p>
+    <p>Total to Prescribe: <span id="totalTablets"></span></p>
     <p id="quantityNote" class="tc-hint" hidden></p>
     <p>Total Duration of Taper: <span id="totalDuration"></span> days</p>
     <p>Sig: <span id="sigResult"></span></p>
@@ -180,7 +181,7 @@
 
   <div id="calc_source">
     <p>Calculator written by Dr Jeremy Steinberg, GP, Auckland, <a href="https://www.jackofallorgans.com/contact" target="_top">contact</a> for suggestions.</p>
-    <p>Medication Tapering Calculator v1.7, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
+    <p>Medication Tapering Calculator v1.8, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
   </div>
 </div>
 
@@ -248,10 +249,10 @@
   </div>
 </template>
 
-<script src="taper-engine.js?v=1.7"></script>
-<script src="products.js?v=1.7"></script>
-<script src="generators.js?v=1.7"></script>
-<script src="app.js?v=1.7"></script>
-<script src="frame-height.js?v=1.7"></script>
+<script src="taper-engine.js?v=1.8"></script>
+<script src="products.js?v=1.8"></script>
+<script src="generators.js?v=1.8"></script>
+<script src="app.js?v=1.8"></script>
+<script src="frame-height.js?v=1.8"></script>
 </body>
 </html>

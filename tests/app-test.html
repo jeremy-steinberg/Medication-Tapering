@@ -274,7 +274,7 @@
     ok(/take 10 mg a day/.test(h.textContent) && /call 111/.test(h.textContent), "sick-day advice");
     const ticks = Array.from(h.querySelectorAll(".tc-h-ticktable tbody tr")).map(tr => tr.cells[0].textContent);
     eq(ticks, ["27-02-2027", "28-02-2027", "01-03-2027", "02-03-2027", "03-03-2027"], "one line a day across the month end");
-    ok(/v1\.7 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
+    ok(/v1\.8 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
   });
 
   await test("Clinical note: copied, shown, and includes dates, sig, dispense and steps", async () => {
@@ -303,6 +303,18 @@
     eq($$("#pdfMessages li").map(li => li.textContent), ["Step 1: enter the duration.", "Select a valid start date."], "messages");
     click("#copyNoteButton");
     ok($("#noteBox").hidden && W.__copied === null, "no note");
+  });
+
+  await test("Audit (v1.8): remove buttons say which step or product; a shown note hides when inputs change", async () => {
+    product(1, { strength: 5 }); product(2, { strength: 1 }); addStd(10,1,2); addStd(5,1,2);
+    eq($$("#stepList .tc-remove-step").map(b => b.getAttribute("aria-label")), ["Remove step 1", "Remove step 2"], "step buttons");
+    eq($$("#productList .tc-remove-product").map(b => b.getAttribute("aria-label")), ["Remove product 1", "Remove product 2"], "product buttons");
+    $("#startDatePicker").value = "2027-01-04";
+    click("#copyNoteButton");
+    await new W.Promise(r => W.setTimeout(r, 0));
+    ok(!$("#noteBox").hidden, "note shown");
+    type(steps()[1].querySelector(".tc-duration"), 3);
+    ok($("#noteBox").hidden, "note hidden after a change");
   });
 
   await test("No external scripts: the page loads nothing from other sites", () => {
@@ -439,8 +451,8 @@
     const d = new Date();
     const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     eq($("#startDatePicker").value, iso, "start date");
-    ok(/\(v1\.7\)/.test(D.title), "title version");
-    ok(/v1\.7, revised/.test($("#calc_source").textContent), "footer version");
+    ok(/\(v1\.8\)/.test(D.title), "title version");
+    ok(/v1\.8, revised/.test($("#calc_source").textContent), "footer version");
   });
 
   const failed = results.filter(r => !r.ok);
