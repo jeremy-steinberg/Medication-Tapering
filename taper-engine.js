@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.5: calculation engine.
+// Medication Tapering Calculator v1.8: calculation engine.
 // Pure functions only: no DOM, no network, no storage. app.js reads the form, calls these and
 // shows the results; tests/test.html checks them directly.
 //
@@ -382,10 +382,60 @@
     return rows;
   }
 
+  // One row per step, for the handout and the clinical note (call validate first).
+  // Rows: { step (1-based), from, to (DD-MM-YYYY), days, mgPerDay, take }; take is what to take
+  // each day without "Take" or the duration: "2 × 20 mg tablets (40 mg) once a day",
+  // "1 × 5 mg tablet (5 mg) in the morning and ½ of a 5 mg tablet (2.5 mg) at night".
+  // Strengths are always named, so a handout read on its own is clear.
+  function buildRanges(plan, startDate) {
+    const { style, products, steps } = plan;
+    const used = new Set(steps.map(s => s.productId));
+    const labels = new Set(products.filter(p => used.has(p.id)).map(p => (p.label || "").trim()));
+    const withLabel = used.size > 1 && labels.size > 1;
+    const day = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+    return steps.map((s, i) => {
+      const p = products[productIndex(plan, s.productId)];
+      const ds = doses(style, s);
+      const from = formatDate(day);
+      day.setDate(day.getDate() + s.duration - 1);
+      const to = formatDate(day);
+      day.setDate(day.getDate() + 1);
+      let take;
+      if (style === "times") {
+        take = ds.slice().sort((a, b) => TIMES.indexOf(a.time) - TIMES.indexOf(b.time))
+          .map(d => `${dosePhrase(d.dose, p, true, withLabel)} ${TIME_PHRASE[d.time] || `in the ${d.time}`}`).join(" and ");
+      } else {
+        take = `${dosePhrase(s.dose, p, true, withLabel)} ${frequencyWords(s.frequency)}`;
+      }
+      const mgPerDay = r6(ds.reduce((sum, d) => sum + d.dose * d.perDay, 0));
+      return { step: i + 1, from, to, days: s.duration, mgPerDay, take };
+    });
+  }
+
+  // Text for the clinical record (call validate first). o: { medication (optional) }.
+  function clinicalNote(plan, startDate, o) {
+    const opts = o || {};
+    const r = calculate(plan);
+    const ranges = buildRanges(plan, startDate);
+    const name = opts.medication && opts.medication.trim() ? opts.medication.trim() : "Medication";
+    const lines = [];
+    lines.push(`${name} taper: ${r.totalDuration} ${r.totalDuration === 1 ? "day" : "days"}, ${ranges[0].from} to ${ranges[ranges.length - 1].to}.`);
+    lines.push(`Sig: ${r.sig}.`);
+    lines.push(`Dispense: ${r.totalText}.${r.notKeptText ? ` If the rest of a split tablet is thrown away: ${r.notKeptText}.` : ""}`);
+    lines.push("Steps:");
+    for (const x of ranges) lines.push(`${x.step}. ${x.from} to ${x.to} (${x.days} ${x.days === 1 ? "day" : "days"}), ${formatMg(x.mgPerDay)} a day: ${x.take}`);
+    const warn = warnings(plan);
+    if (warn.length) {
+      lines.push("Notes:");
+      for (const w of warn) lines.push(`- ${w}`);
+    }
+    return lines.join("\n");
+  }
+
   const api = {
     STYLES, TYPES, SPLITS, TIMES, SMALL_VOLUME_ML,
     formatNumber, formatMg, formatMl, formatPortion, formatDate, parseISODate,
-    describeProduct, undeliverable, scheduleDosage, validate, warnings, calculate, buildSchedule
+    describeProduct, undeliverable, scheduleDosage, validate, warnings, calculate, buildSchedule, buildRanges, clinicalNote
   };
   root.TaperEngine = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

@@ -353,6 +353,69 @@
     expectEq(doses(off), [150, 112.5, 75, 37.5], "without a compounded product it stops at 37.5 mg");
   });
 
+  const steroidOpts = (start, extra) => ({ products: pred, start, stepAbove40: 10, every10to20: 14, every5to10: 14, below5: "continue", ...extra });
+  test("Steroid (ESE/ES 2024 Table 4): prednisone 60 mg to stop with 1, 2.5, 5 and 20 mg tablets", () => {
+    const r = G.steroid(steroidOpts(60));
+    expectEq(doses(r), [60, 50, 40, 35, 30, 25, 20, 17.5, 15, 12.5, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], "doses");
+    expectEq(r.steps.map(s => s.duration), [7, 7, 7, 7, 7, 7, 14, 14, 14, 14, 14, 14, 14, 14, 14, 28, 28, 28, 28, 28], "weekly above 20 mg, chosen gaps to 5 mg, 4 weeks from 5 mg");
+    expectEq(E.validate(asPlan(pred, r)), [], "every step can be given with whole tablets");
+    ok(r.notes.some(n => /Table 4/.test(n) && /R 2\.1/.test(n)), "cites the guideline");
+  });
+  test("Steroid: 5 mg steps above 40 mg; band edges; hold at 5 mg", () => {
+    expectEq(doses(G.steroid(steroidOpts(50, { stepAbove40: 5 }))).slice(0, 4), [50, 45, 40, 35], "5 mg a week above 40");
+    expectEq(doses(G.steroid(steroidOpts(45))).slice(0, 3), [45, 40, 35], "never below 40 mg in the first band");
+    const h = G.steroid(steroidOpts(30, { below5: "hold", every10to20: 21, every5to10: 28 }));
+    expectEq(doses(h), [30, 25, 20, 17.5, 15, 12.5, 10, 9, 8, 7, 6, 5], "stops at 5 mg");
+    expectEq(h.steps.map(s => s.duration), [7, 7, 21, 21, 21, 21, 28, 28, 28, 28, 28, 28]);
+    ok(h.notes.some(n => /morning cortisol/.test(n) && /R 2\.6/.test(n)), "says what comes next");
+    expectEq(doses(G.steroid(steroidOpts(4))), [4, 3, 2, 1], "starting below 5 mg: 1 mg every 4 weeks");
+  });
+  test("Steroid: only 5 mg tablets: rounded steps, stops at 5 mg with a note", () => {
+    const products = [tab(5, 1, "f")];
+    const r = G.steroid({ ...steroidOpts(30), products });
+    expectEq(doses(r), [30, 25, 20, 15, 10, 5]);
+    ok(falling(r) && E.validate(asPlan(products, r)).length === 0, "falling and deliverable");
+    ok(r.notes.some(n => /No dose below 5 mg/.test(n)), "dead end explained");
+    ok(/days at each dose from 20 to 10 mg/.test(G.steroid({ ...steroidOpts(30), every10to20: NaN }).error), "missing setting named");
+  });
+
+  test("Generators never start above the dose, never repeat or rise, and refuse a start that needs more than 10 tablets (v1.8 audit)", () => {
+    expectEq(doses(G.linear({ products: [tab(25, 4, "q")], start: 30, step: 2.5, every: 7, end: 10 })), [25, 18.75, 12.5], "30 mg isn't possible: starts at 25, not 31.25, and no repeats");
+    expectEq(doses(G.linear({ products: [tab(50, 4, "q")], start: 100, step: 10, every: 7, end: 10 })), [100, 87.5, 75, 62.5, 50, 37.5, 25, 12.5], "no repeated 50 mg");
+    const flu = G.ssri({ products: [tab(20, 1, "a"), cap(100, "b")], drug: "fluvoxamine", start: 200, linearStep: 5, linearEvery: 28, tailEvery: 21 });
+    ok(falling(flu), `falling: ${doses(flu)}`);
+    ok(/more than|10 tablets/.test(G.steroid({ products: [cap(0.5, "c")], start: 10, stepAbove40: 10, every10to20: 14, every5to10: 14, below5: "continue" }).error), "10 mg as 0.5 mg capsules refused");
+    ok(/10 tablets/.test(G.linear({ products: [cap(1, "c")], start: 25, step: 25, every: 7, end: 10 }).error), "25 mg as 1 mg capsules refused");
+  });
+  test("Generators: 3000 random settings give falling, deliverable, valid steps (seeded)", () => {
+    let seed = 1;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const any = a => a[Math.floor(rnd() * a.length)];
+    let checked = 0;
+    for (let i = 0; i < 3000; i++) {
+      const products = [];
+      for (let j = 0, n = 1 + Math.floor(rnd() * 3); j < n; j++) {
+        const t = any(["tablet", "tablet", "capsule", "liquid"]);
+        products.push(t === "liquid" ? { id: `p${j}`, type: t, concentration: any([1, 2, 4, 5, 20]), measure: any([0.05, 0.1, 0.2, 0.5, 1]) }
+          : { id: `p${j}`, type: t, strength: any([0.5, 1, 2.5, 5, 10, 20, 25, 37.5, 50, 75, 100, 150]), split: t === "tablet" ? any([1, 2, 4]) : undefined });
+      }
+      const start = any([1, 2.5, 5, 7.5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 150, 200]);
+      const m = any(["linear", "percentage", "ssri", "steroid"]);
+      const o = m === "linear" ? { products, start, step: any([0.5, 1, 2.5, 5, 10, 25]), every: 7, end: Math.min(start, any([0.5, 1, 2.5, 5, 10])) }
+        : m === "percentage" ? { products, start, percent: any([5, 10, 25, 50]), every: 14, stopBelow: any([0.1, 0.5, 1, 5]), allowOther: rnd() < 0.5 }
+        : m === "ssri" ? { products, drug: any(Object.keys(G.TABLE_46_1)), start, linearStep: any([5, 10, 25]), linearEvery: 28, tailEvery: 21 }
+        : { products, start, stepAbove40: any([5, 10]), every10to20: 14, every5to10: 14, below5: any(["continue", "hold"]) };
+      const r = G[m](o);
+      if (r.error) continue;
+      checked++;
+      const d = doses(r);
+      if (!(d.every(x => x > 0 && Number.isFinite(x)) && falling(r) && r.steps.length <= 60 && d[0] <= start + 1e-6)) throw new Error(`${m} ${JSON.stringify(o)} gave ${d}`);
+      const v = E.validate(asPlan(products, r));
+      if (v.length) throw new Error(`${m} ${JSON.stringify(o)}: ${v[0].message}`);
+    }
+    ok(checked > 2000, `checked ${checked}`);
+  });
+
   test("SSRI: Table 46-1 liquid volumes are reproduced (0.1 mL measuring)", () => {
     for (const drug of ["citalopram", "escitalopram", "fluoxetine", "paroxetine"]) {
       const t = G.TABLE_46_1[drug];
@@ -390,6 +453,24 @@
     const r = G.ssri({ products: [liq(2, 0.1, "l")], drug: "citalopram", start: 8, linearStep: 10, linearEvery: 28, tailEvery: 28 });
     expectEq(doses(r)[0], 5);
     ok(r.notes.some(n => /below the minimum dose/.test(n)), "says so");
+  });
+
+  // ---- Date ranges and clinical note (v1.7) ----
+  test("buildRanges: one row per step with dates, mg a day and what to take", () => {
+    const plan = times([tab(5)], [tp("t5", 7, [[2.5, "night"], [10, "morning"]]), tp("t5", 3, [[5, "morning"]])]);
+    expectEq(E.buildRanges(plan, new Date(2027, 11, 28)), [
+      { step: 1, from: "28-12-2027", to: "03-01-2028", days: 7, mgPerDay: 12.5, take: "2 × 5 mg tablets (10 mg) in the morning and ½ of a 5 mg tablet (2.5 mg) at night" },
+      { step: 2, from: "04-01-2028", to: "06-01-2028", days: 3, mgPerDay: 5, take: "1 × 5 mg tablet (5 mg) in the morning" }
+    ]);
+    const twice = perDay([tab(5)], [st("t5", 2.5, 2, 1)]);
+    expectEq(E.buildRanges(twice, START)[0].mgPerDay, 5, "times a day counted");
+  });
+  test("clinicalNote: names products when labels differ, adds warnings", () => {
+    const plan = perDay([{ id: "c", type: "capsule", strength: 20, label: "Fluoxetine" }, tab(20, 2, "d", "Fluoxetine dispersible")], [st("c", 20, 1, 14), st("d", 10, 1, 14), st("d", 20, 1, 1)]);
+    const note = E.clinicalNote(plan, START, {});
+    ok(/^Medication taper: 29 days, 04-01-2027 to 01-02-2027\./.test(note), "default name and dates");
+    ok(/2\. 18-01-2027 to 31-01-2027 \(14 days\), 10 mg a day: ½ of a 20 mg tablet \(10 mg, Fluoxetine dispersible\) once a day/.test(note), "step with product name");
+    ok(/Notes:\n- .*higher/.test(note), "rise between steps noted");
   });
 
   // ---- Dates ----

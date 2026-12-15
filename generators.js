@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.5: taper generators (pure functions, no DOM).
+// Medication Tapering Calculator v1.8: taper generators (pure functions, no DOM).
 // Each generator suggests once-a-day steps from the products entered; the page puts them in the
 // taper table, where everything stays editable and is checked again like any hand-made step.
 //
@@ -8,6 +8,8 @@
 //   ssri(opts)        Aiken, Difficult to Treat Depression (Carlat), chapter 46 and Table 46-1:
 //                     linear to the minimum effective dose, one month at the first tapering dose,
 //                     then the table's long tail
+//   steroid(opts)     prednisone or prednisolone after long-term use: ESE/Endocrine Society 2024
+//                     guideline on glucocorticoid-induced adrenal insufficiency, Table 4
 //
 // Each returns { steps: [{ productId, dose, frequency: 1, duration }], notes: [...], needOther,
 // error }. needOther lists step indexes that no product entered can give; the page then adds an
@@ -76,11 +78,12 @@
   function nearestBelow(target, below, products) {
     const c = candidates(target, products).filter(x => x.dose < below - EPS);
     // also consider the next lower doses when rounding up hit the ceiling
-    if (!c.length) {
+    if (!c.length && Number.isFinite(below)) {
       for (const p of usable(products)) {
         const u = unitOf(p);
         const n = Math.ceil(r6(below / u) - EPS) - 1;
-        if (n >= 1) c.push({ dose: r6(n * u), productId: p.id, units: unitsFor(r6(n * u), p) });
+        const dose = r6(n * u);
+        if (n >= 1 && (p.type === "liquid" || unitsFor(dose, p) <= MAX_UNITS + EPS)) c.push({ dose, productId: p.id, units: unitsFor(dose, p) });
       }
     }
     if (!c.length) return null;
@@ -93,6 +96,14 @@
     c.sort((a, b) => score(a) - score(b) || b.dose - a.dose || a.units - b.units);
     return c[0];
   }
+
+  // The best dose for a step: exactly the target if a product gives it, else the nearest dose
+  // below the previous step (never a rise, never more than 10 tablets or capsules).
+  const pickBelow = (target, prev, products) =>
+    (target < prev - EPS && exact(target, products)) || nearestBelow(target, prev, products);
+  // The first step may not be above the starting dose.
+  const firstPrev = start => r6(start) + 2 * EPS;
+  const cantStart = start => `${fmt(start)} mg can't be given with these products in 10 tablets or capsules or fewer. Add a higher strength (or a liquid).`;
 
   function checkCommon(o, needed) {
     for (const [k, label] of needed) {
@@ -111,14 +122,18 @@
     const steps = [];
     const notes = [];
     let target = o.start;
-    let prev = Infinity;
+    let prev = firstPrev(o.start);
     while (target >= o.end - EPS && steps.length < MAX_STEPS) {
-      const pick = exact(target, o.products) || nearestBelow(target, prev, o.products);
-      if (!pick) break;
+      const pick = pickBelow(target, prev, o.products);
+      if (!pick) {
+        if (!steps.length) return { steps: [], notes: [], needOther: [], error: cantStart(o.start) };
+        break;
+      }
+      if (steps.length && pick.dose < o.end - EPS) { notes.push(`${fmt(target)} mg can't be given with these products, and the next dose down (${fmt(pick.dose)} mg) is below the last dose, so the taper stops at ${fmt(prev)} mg.`); break; }
       if (Math.abs(pick.dose - target) > EPS) notes.push(`${fmt(target)} mg can't be given with these products; ${fmt(pick.dose)} mg is used instead.`);
       steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration: o.every });
       prev = pick.dose;
-      target = r6(target - o.step);
+      target = r6(Math.min(target, prev) - o.step); // carry on from the dose given if it was rounded down
     }
     if (steps.length >= MAX_STEPS) notes.push(`Stopped at ${MAX_STEPS} steps.`);
     return { steps, notes, needOther: [], error: steps.length ? null : "No step could be made with these products." };
@@ -136,7 +151,7 @@
     const steps = [];
     const notes = [];
     const needOther = [];
-    let prev = Infinity;
+    let prev = firstPrev(o.start);
     const push = (target) => {
       let pick = (target < prev - EPS && exact(target, o.products)) || nearestBelow(target, prev, o.products);
       if (o.allowOther && steps.length) {
@@ -157,7 +172,7 @@
       return true;
     };
     let dose = o.start;
-    if (!push(dose)) return { steps: [], notes: [], needOther: [], error: "No step could be made with these products." };
+    if (!push(dose)) return { steps: [], notes: [], needOther: [], error: cantStart(o.start) };
     // Optional linear phase.
     if (isNum(o.linearTo) && isNum(o.linearStep) && o.linearStep > 0) {
       while (prev - o.linearStep >= o.linearTo - EPS && steps.length < MAX_STEPS) {
@@ -192,18 +207,18 @@
     const steps = [];
     const notes = [];
     const needOther = [];
-    let prev = Infinity;
+    let prev = firstPrev(o.start);
 
     // 1. Linear reductions to the minimum effective dose (the start dose counts as the first step).
     if (o.start > t.min + EPS) {
       if (!(isNum(o.linearStep) && o.linearStep > 0)) return { steps: [], notes: [], needOther: [], error: "Enter the linear reduction." };
       let target = o.start;
       while (target > t.min + EPS && steps.length < MAX_STEPS) {
-        const pick = exact(target, products) || nearestBelow(target, prev, products);
-        if (!pick) return { steps: [], notes: [], needOther: [], error: `${fmt(target)} mg can't be given with these products.` };
+        const pick = pickBelow(target, prev, products);
+        if (!pick) return { steps: [], notes: [], needOther: [], error: steps.length ? `No dose between ${fmt(t.min)} and ${fmt(prev)} mg can be given with these products.` : cantStart(o.start) };
         steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration: o.linearEvery });
         prev = pick.dose;
-        target = Math.max(t.min, r6(target - o.linearStep));
+        target = Math.max(t.min, r6(Math.min(target, prev) - o.linearStep));
       }
       notes.push(`Linear reductions of ${fmt(o.linearStep)} mg every ${o.linearEvery} days down to the minimum dose: at this stage the main risk is relapse, not withdrawal (chapter 46). Longer gaps may suit people with past withdrawal problems or long treatment.`);
     } else if (o.start < t.min - EPS) {
@@ -255,7 +270,63 @@
     return { steps, notes, needOther: fixed, error: null };
   }
 
-  const api = { TABLE_46_1, linear, percentage, ssri, nearestBelow, exact };
+  // ---- Prednisone or prednisolone after long-term use ----
+  // Beuschlein F et al, ESE/Endocrine Society guideline on glucocorticoid-induced adrenal
+  // insufficiency, Eur J Endocrinol 2024;190(5):G25 and J Clin Endocrinol Metab 2024 (doi
+  // 10.1210/clinem/dgae250), Table 4 (suggested taper by
+  // current daily prednisone-equivalent dose):
+  //   > 40 mg     5-10 mg less        every week
+  //   20-40 mg    5 mg less           every week
+  //   10-20 mg    2.5 mg less         every 1-4 weeks
+  //   5-10 mg     1 mg less           every 1-4 weeks
+  //   5 mg        1 mg less           every 4 weeks, without symptoms of adrenal insufficiency
+  //                                   (or after a morning cortisol that shows recovery)
+  // A band's boundary dose belongs to the band below it (20 mg is in "20-40": the next dose is 15).
+  const STEROID_BANDS = [
+    { above: 40, step: null, every: 7 },   // step: o.stepAbove40 (5 or 10)
+    { above: 20, step: 5, every: 7 },
+    { above: 10, step: 2.5, every: null }, // every: o.every10to20
+    { above: 5, step: 1, every: null },    // every: o.every5to10
+    { above: 0, step: 1, every: 28 }
+  ];
+  // o: { products, start, stepAbove40 (5-10), every10to20 (7-28 days), every5to10 (7-28 days),
+  //      below5: "continue" (1 mg every 4 weeks to stop) or "hold" (stay on 5 mg and assess) }
+  function steroid(o) {
+    const err = checkCommon(o, [["start", "current daily dose"], ["stepAbove40", "reduction above 40 mg"], ["every10to20", "days at each dose from 20 to 10 mg"], ["every5to10", "days at each dose from 10 to 5 mg"]]);
+    if (err) return { steps: [], notes: [], needOther: [], error: err };
+    const bandOf = d => STEROID_BANDS.find(b => d > b.above + EPS) || STEROID_BANDS[STEROID_BANDS.length - 1];
+    const stepOf = b => (b.step === null ? o.stepAbove40 : b.step);
+    const everyOf = b => (b.above === 10 ? o.every10to20 : b.above === 5 ? o.every5to10 : b.every);
+    const steps = [];
+    const notes = [];
+    let prev = firstPrev(o.start);
+    let target = o.start;
+    while (steps.length < MAX_STEPS) {
+      const pick = pickBelow(target, prev, o.products);
+      if (!pick) {
+        if (!steps.length) return { steps: [], notes: [], needOther: [], error: cantStart(o.start) };
+        notes.push(`No dose below ${fmt(prev)} mg can be given with these products, so the taper stops there. Add a 1 mg tablet or a liquid to go further.`);
+        break;
+      }
+      if (Math.abs(pick.dose - target) > EPS) notes.push(`${fmt(target)} mg can't be given with these products; ${fmt(pick.dose)} mg is used instead.`);
+      const band = bandOf(pick.dose);
+      steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration: everyOf(band) });
+      prev = pick.dose;
+      if (pick.dose <= 5 + EPS && o.below5 === "hold") {
+        steps[steps.length - 1].duration = 28;
+        notes.push(`Holds at ${fmt(pick.dose)} mg, within the physiological range (4-6 mg prednisone). From here the guideline suggests either a further gradual taper with clinical monitoring for adrenal insufficiency, or a morning cortisol (R 2.6, R 2.7). Add steps when you decide.`);
+        break;
+      }
+      const next = band.step === null ? Math.max(40, r6(pick.dose - stepOf(band))) : r6(pick.dose - stepOf(band));
+      if (next < 1 - EPS) break; // after 1 mg, stop
+      target = next;
+    }
+    if (steps.length >= MAX_STEPS) notes.push(`Stopped at ${MAX_STEPS} steps.`);
+    notes.push("Taper from the ESE/Endocrine Society 2024 guideline (Table 4): weekly cuts above 20 mg, then 2.5 mg and 1 mg cuts every 1 to 4 weeks, and 1 mg every 4 weeks from 5 mg. Taper only once the underlying condition is controlled (R 2.2); after less than 3 to 4 weeks of treatment the guideline suggests no taper is needed (R 2.1).");
+    return { steps, notes, needOther: [], error: steps.length ? null : "No step could be made with these products." };
+  }
+
+  const api = { TABLE_46_1, STEROID_BANDS, linear, percentage, ssri, steroid, nearestBelow, exact };
   root.TaperGenerators = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

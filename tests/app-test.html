@@ -28,18 +28,10 @@
       frame.onload = () => {
         W = frame.contentWindow; D = W.document;
         W.__alerts = []; W.alert = m => W.__alerts.push(m);
-        // Stand-in for jsPDF that records what would be drawn, so tests need no network.
-        W.__pdf = null;
-        W.jspdf = { jsPDF: function () {
-          const rec = { texts: [], pages: 1, saved: null, size: 11 };
-          W.__pdf = rec;
-          return {
-            internal: { pageSize: { getWidth: () => 210, getHeight: () => 297 }, getNumberOfPages: () => rec.pages },
-            setFont() {}, setFontSize(s) { rec.size = s; }, getFontSize: () => rec.size, getTextWidth: t => String(t).length * rec.size * 0.18,
-            setFillColor() {}, rect() {}, text(t, x, y) { rec.texts.push({ t: String(t), page: rec.pages }); },
-            addPage() { rec.pages++; }, save(name) { rec.saved = name; }
-          };
-        } };
+        // Printing is recorded, not done; the clipboard is replaced so tests don't need permission.
+        W.__printed = 0; W.print = () => { W.__printed++; };
+        W.__copied = null;
+        Object.defineProperty(W.navigator, "clipboard", { configurable: true, value: { writeText: t => { W.__copied = t; return W.Promise.resolve(); } } });
         resolve();
       };
       frame.src = "../index.html?test=" + Date.now();
@@ -251,34 +243,83 @@
     ok($$("#taperForm label").every(l => l.htmlFor && D.getElementById(l.htmlFor)), "labels point at fields");
   });
 
-  await test("PDF: same rows for case A", () => {
+  await test("Handout: case A as date ranges, one row per step, then print", () => {
     product(1, { strength: 5 });
     [[40,1,5],[30,1,5],[20,1,5],[10,1,5],[5,1,5]].forEach(s => addStd(...s));
     type($("#medicationName"), "Prednisone"); $("#startDatePicker").value = "2027-01-04";
-    click("#downloadPDFButton");
-    const pdf = W.__pdf;
-    ok(pdf && pdf.saved === "tapering_schedule.pdf", "PDF saved");
-    const t = pdf.texts.map(x => x.t);
-    ok(t.includes("Medication Schedule") && t.includes("for Prednisone"), "title");
-    ok(t.includes("04-01-2027") && t.includes("40 mg (8 × 5 mg tablets)") && t.includes("once a day"), "first row");
-    ok(t.includes("28-01-2027") && t.includes("5 mg (1 × 5 mg tablet)"), "last row");
-    eq(t.filter(x => /^\d\d-\d\d-\d{4}$/.test(x)).length, 25, "25 dated rows");
-    ok(t.includes("Page 1"), "page number");
+    click("#printHandoutButton");
+    eq(W.__printed, 1, "print called");
+    const h = $("#handout");
+    eq(h.querySelector("h1").textContent, "Prednisone: your reducing schedule", "title");
+    ok(/Starts 04-01-2027, finishes 28-01-2027 \(25 days\)/.test(h.textContent), "dates and length");
+    const rows = Array.from(h.querySelectorAll(".tc-h-table tbody tr")).map(tr => Array.from(tr.cells).map(c => c.textContent));
+    eq(rows.length, 5, "one row per step");
+    eq(rows[0], ["04-01-2027 to 08-01-2027\n(5 days)", "8 × 5 mg tablets (40 mg) once a day", "40 mg"], "first row");
+    eq(rows[4], ["24-01-2027 to 28-01-2027\n(5 days)", "1 × 5 mg tablet (5 mg) once a day", "5 mg"], "last row");
+    ok(!h.querySelector(".tc-h-ticks") && !/sick-day/.test(h.textContent), "no tick list or sick-day advice unless asked");
+    eq(W.getComputedStyle(h).display, "none", "not shown on screen");
   });
 
-  await test("PDF: blocked with a message when the start date or steps are missing", () => {
+  await test("Handout: patient notes, daily tick list and steroid sick-day advice", () => {
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    ok($("#includeSickDay").checked, "sick-day advice ticked by the steroid preset");
+    addStd(20,1,3,1); addStd(10,1,2,2);
+    $("#startDatePicker").value = "2027-02-27";
+    type($("#patientNotes"), "Take with breakfast.\nCall Dr S if unwell.");
+    $("#includeTickList").checked = true;
+    click("#printHandoutButton");
+    const h = $("#handout");
+    const li = Array.from(h.querySelectorAll(".tc-h-advice li")).map(x => x.textContent);
+    eq(li.slice(0, 2), ["Take with breakfast.", "Call Dr S if unwell."], "notes, one point a line");
+    ok(/take 10 mg a day/.test(h.textContent) && /call 111/.test(h.textContent), "sick-day advice");
+    const ticks = Array.from(h.querySelectorAll(".tc-h-ticktable tbody tr")).map(tr => tr.cells[0].textContent);
+    eq(ticks, ["27-02-2027", "28-02-2027", "01-03-2027", "02-03-2027", "03-03-2027"], "one line a day across the month end");
+    ok(/v1\.8 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
+  });
+
+  await test("Clinical note: copied, shown, and includes dates, sig, dispense and steps", async () => {
+    product(1, { strength: 5 }); addStd(10,1,2); addStd(5,1,2);
+    type($("#medicationName"), "Prednisone"); $("#startDatePicker").value = "2027-01-04";
+    click("#copyNoteButton");
+    await new W.Promise(r => W.setTimeout(r, 0));
+    const note = $("#clinicalNote").value;
+    eq(W.__copied, note, "copied text is the note shown");
+    ok(!$("#noteBox").hidden && /copied/.test($("#copyStatus").textContent), "shown, with status");
+    eq(note.split("\n"), [
+      "Prednisone taper: 4 days, 04-01-2027 to 07-01-2027.",
+      "Sig: Take 2 tablets (10 mg) once a day for 2 days, then 1 tablet (5 mg) once a day for 2 days.",
+      "Dispense: 6 × 5 mg tablets.",
+      "Steps:",
+      "1. 04-01-2027 to 05-01-2027 (2 days), 10 mg a day: 2 × 5 mg tablets (10 mg) once a day",
+      "2. 06-01-2027 to 07-01-2027 (2 days), 5 mg a day: 1 × 5 mg tablet (5 mg) once a day"
+    ], "note text");
+  });
+
+  await test("Handout and note: blocked with a message when the start date or steps are missing", () => {
     product(1, { strength: 5 }); addStd(10,1,"");
     $("#startDatePicker").value = "";
-    click("#downloadPDFButton");
-    eq(W.__pdf, null, "no PDF made");
+    click("#printHandoutButton");
+    eq(W.__printed, 0, "not printed");
     eq($$("#pdfMessages li").map(li => li.textContent), ["Step 1: enter the duration.", "Select a valid start date."], "messages");
+    click("#copyNoteButton");
+    ok($("#noteBox").hidden && W.__copied === null, "no note");
   });
 
-  await test("PDF: clear message when the PDF library did not load", () => {
-    W.jspdf = undefined;
-    product(1, { strength: 5 }); addStd(10,1,2);
-    click("#downloadPDFButton");
-    ok(/could not be loaded/.test($("#pdfMessages").textContent), "message shown");
+  await test("Audit (v1.8): remove buttons say which step or product; a shown note hides when inputs change", async () => {
+    product(1, { strength: 5 }); product(2, { strength: 1 }); addStd(10,1,2); addStd(5,1,2);
+    eq($$("#stepList .tc-remove-step").map(b => b.getAttribute("aria-label")), ["Remove step 1", "Remove step 2"], "step buttons");
+    eq($$("#productList .tc-remove-product").map(b => b.getAttribute("aria-label")), ["Remove product 1", "Remove product 2"], "product buttons");
+    $("#startDatePicker").value = "2027-01-04";
+    click("#copyNoteButton");
+    await new W.Promise(r => W.setTimeout(r, 0));
+    ok(!$("#noteBox").hidden, "note shown");
+    type(steps()[1].querySelector(".tc-duration"), 3);
+    ok($("#noteBox").hidden, "note hidden after a change");
+  });
+
+  await test("No external scripts: the page loads nothing from other sites", () => {
+    eq($$("script[src]").map(x => x.getAttribute("src")).filter(src => /^(https?:)?\/\//.test(src)), [], "no remote scripts");
+    eq($$("link[href]").map(x => x.getAttribute("href")).filter(h => /^(https?:)?\/\//.test(h)), [], "no remote styles");
   });
 
   await test("NZ preset replaces the blank starting product, with its note", () => {
@@ -364,6 +405,29 @@
     ok(/^Take 1 × 150 mg capsule \(150 mg, Venlafaxine XR\)|^Take 1 capsule \(150 mg\)/.test(out().sig), "sig starts at 150 mg");
   });
 
+  await test("Steroid taper: prednisone preset picks the ESE/ES method and opens the steroid guidance", () => {
+    ok(!$("#guidance").open, "guidance closed when the page opens");
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    eq($("#genMethod").value, "steroid", "method");
+    ok($("#guidance").open && $("#guideSteroid").open && !$("#guideAntidepressant").open, "steroid guidance opened");
+    $("#builder").open = true;
+    ok($("#genBelow5").offsetParent !== null && $("#genStep").offsetParent === null && $("#genDrug").offsetParent === null, "steroid fields only");
+    type($("#genStart"), 40); click("#genPreviewButton"); click("#genApplyButton");
+    ok($("#formMessages").hidden, "no problems");
+    eq(steps().length, 18, "40 mg to 1 mg");
+    eq(out().duration, String(4 * 7 + 9 * 14 + 5 * 28), "duration");
+    ok(/^Take 2 × 20 mg tablets \(40 mg\) once a day for 7 days, then 7 × 5 mg tablets \(35 mg\)/.test(out().sig), "sig");
+  });
+
+  await test("Guidance: every section names its source; the SSRI method opens antidepressant guidance", () => {
+    choose($("#genMethod"), "ssri");
+    ok($("#guideAntidepressant").open, "opened by the method");
+    ok(/chapter 46/.test($("#guideAntidepressant").textContent) && /Specialist Pharmacy Service|SPS/.test($("#guideAntidepressant").textContent), "antidepressant sources");
+    eq(($("#guideSteroid").textContent.match(/R \d\.\d+/g) || []).length >= 10, true, "steroid points carry recommendation numbers");
+    ok(/doi:10\.1210\/clinem\/dgae250/.test($("#guideSources").textContent) && /1st edition/.test($("#guideSources").textContent), "editions and identifiers");
+    ok(/not affiliated with or endorsed by/.test($("#guideSources").textContent), "independent-tool notice");
+  });
+
   await test("Build a taper: problems are shown in the builder", () => {
     choose($("#genMethod"), "linear");
     type($("#genStart"), 40); type($("#genStep"), 5); type($("#genEvery"), 5); type($("#genEnd"), 5);
@@ -387,8 +451,8 @@
     const d = new Date();
     const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     eq($("#startDatePicker").value, iso, "start date");
-    ok(/\(v1\.5\)/.test(D.title), "title version");
-    ok(/v1\.5, revised/.test($("#calc_source").textContent), "footer version");
+    ok(/\(v1\.8\)/.test(D.title), "title version");
+    ok(/v1\.8, revised/.test($("#calc_source").textContent), "footer version");
   });
 
   const failed = results.filter(r => !r.ok);
