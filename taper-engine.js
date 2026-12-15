@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.4: calculation engine.
+// Medication Tapering Calculator v1.5: calculation engine.
 // Pure functions only: no DOM, no network, no storage. app.js reads the form, calls these and
 // shows the results; tests/test.html checks them directly.
 //
@@ -77,13 +77,26 @@
 
   // ---- Products ----
 
-  // "5 mg tablet", "10 mg capsule", "2 mg/mL liquid", "other formulation" (or the label given).
+  // "5 mg tablet", "10 mg capsule", "2 mg/mL liquid", "other formulation". A name given is added
+  // after it ("20 mg tablet, Apo-Prednisone") unless it already says the strength, so products of
+  // one brand in different strengths can still be told apart.
   function describeProduct(p) {
-    if (p.label && p.label.trim()) return p.label.trim();
-    if (p.type === "tablet") return isNum(p.strength) ? `${formatMg(p.strength)} tablet` : "tablet";
-    if (p.type === "capsule") return isNum(p.strength) ? `${formatMg(p.strength)} capsule` : "capsule";
-    if (p.type === "liquid") return isNum(p.concentration) ? `${formatNumber(p.concentration)} mg/mL liquid` : "liquid";
-    return "other formulation";
+    let base;
+    let strengthText = null;
+    if (p.type === "tablet" || p.type === "capsule") {
+      strengthText = isNum(p.strength) ? formatMg(p.strength) : null;
+      base = strengthText ? `${strengthText} ${p.type}` : p.type;
+    } else if (p.type === "liquid") {
+      strengthText = isNum(p.concentration) ? `${formatNumber(p.concentration)} mg/mL` : null;
+      base = strengthText ? `${strengthText} liquid` : "liquid";
+    } else base = "other formulation";
+    const label = p.label ? p.label.trim() : "";
+    if (!label) return base;
+    if (p.type === "other") return label;
+    // "Prednisone 5 mg" says 5 mg; "Prednisone 25 mg" does not.
+    const says = strengthText && new RegExp(`(^|[^\\d.])${strengthText.replace(/\./g, "\\.").replace(/\s+/g, "\\s*")}`, "i").test(label);
+    if (says) return label;
+    return `${base}, ${label}`;
   }
 
   function productProblems(products) {
@@ -372,7 +385,7 @@
   const api = {
     STYLES, TYPES, SPLITS, TIMES, SMALL_VOLUME_ML,
     formatNumber, formatMg, formatMl, formatPortion, formatDate, parseISODate,
-    describeProduct, undeliverable, validate, warnings, calculate, buildSchedule
+    describeProduct, undeliverable, scheduleDosage, validate, warnings, calculate, buildSchedule
   };
   root.TaperEngine = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

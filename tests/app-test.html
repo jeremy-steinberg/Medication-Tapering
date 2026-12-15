@@ -286,10 +286,10 @@
     choose($("#presetSelect"), "citalopram");
     click("#addPresetButton");
     eq(products().length, 1, "blank row replaced");
-    eq(products()[0].querySelector(".tc-label").value, "Celapram", "label");
+    eq(products()[0].querySelector(".tc-label").value, "Citalopram", "label");
     eq(products()[0].querySelector(".tc-strength").value, "20", "strength");
     eq(steps()[0].querySelector(".tc-product-select").value, products()[0].dataset.id, "the step follows");
-    ok(!$("#presetNotes").hidden && /Celapram 20 mg tablet: break-line/.test($("#presetNotes").textContent), "note shown");
+    ok(!$("#presetNotes").hidden && /20 mg tablet with a break-line/.test($("#presetNotes").textContent), "note shown");
     ok(/Source: Antidepressant Switch Planner NZ product data/.test($("#presetNotes").textContent), "source shown");
     eq($("#presetSelect").value, "", "chooser reset");
   });
@@ -308,8 +308,71 @@
     choose($("#presetSelect"), "fluoxetine"); click("#addPresetButton");
     addStd(20,1,14,1); addStd(10,1,14,2);
     click("#calculateButton");
-    eq(out().sig, "Take 1 × 20 mg capsule (20 mg, Arrow-Fluoxetine) once a day for 14 days, then ½ of a 20 mg tablet (10 mg, Fluox dispersible) once a day for 14 days", "sig names the products when their names differ");
-    eq(out().total, "14 × 20 mg capsules (Arrow-Fluoxetine), 7 × 20 mg tablets (Fluox dispersible)", "total");
+    eq(out().sig, "Take 1 × 20 mg capsule (20 mg, Fluoxetine) once a day for 14 days, then ½ of a 20 mg tablet (10 mg, Fluoxetine dispersible) once a day for 14 days", "sig names the products when their names differ");
+    eq(out().total, "14 × 20 mg capsules (Fluoxetine), 7 × 20 mg tablets (Fluoxetine dispersible)", "total");
+  });
+
+  await test("Prednisone preset: each strength can be told apart in the step's product list (v1.5)", () => {
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    click("#addTaperStepButton");
+    const names = Array.from(steps()[0].querySelector(".tc-product-select").options).map(o => o.text);
+    eq(names, ["Product 1: 20 mg tablet, Prednisone", "Product 2: 5 mg tablet, Prednisone", "Product 3: 2.5 mg tablet, Prednisone", "Product 4: 1 mg tablet, Prednisone"], "names");
+  });
+
+  await test("Build a taper: SSRI preset fills the medicine; preview then replace the steps", () => {
+    addStd(99,1,1);
+    choose($("#presetSelect"), "citalopram"); click("#addPresetButton");
+    eq($("#genDrug").value, "citalopram", "medicine follows the preset");
+    eq($("#genLinearStep").value, "10", "linear step from the table");
+    type($("#genStart"), 40); click("#genPreviewButton");
+    ok(!$("#genPreview").hidden, "preview shown");
+    eq($$("#genPreview tbody tr").length, 10, "ten steps");
+    ok(/Table 46-1/.test($("#genNotes").textContent), "notes cite the table");
+    click("#genApplyButton");
+    eq(steps().length, 10, "steps replaced");
+    eq(products().length, 2, "an 'other' product was added for the small doses");
+    eq(products()[1].querySelector(".tc-type").value, "other", "other type");
+    eq(out().duration, "280", "duration");
+    ok(/^Take 2 × 20 mg tablets \(40 mg, Citalopram\) once a day for 28 days, then 1½ × 20 mg tablets/.test(out().sig), "sig");
+    ok($("#formMessages").hidden, "no problems");
+    ok($("#genPreview").hidden, "preview closed");
+  });
+
+  await test("Build a taper: percentage with a liquid; a changed setting hides the old preview", () => {
+    product(1, { strength: 20, split: 2 });
+    product(2, { type: "liquid", concentration: 2, measure: 0.1 });
+    $("#builder").open = true;
+    choose($("#genMethod"), "percentage");
+    ok($(".tc-gen-ssri").offsetParent === null && $("#genPercent").offsetParent !== null, "fields for the method");
+    type($("#genStart"), 20); type($("#genEvery"), 28); type($("#genStopBelow"), 1);
+    click("#genPreviewButton");
+    ok(!$("#genPreview").hidden, "preview shown");
+    type($("#genPercent"), 20);
+    ok($("#genPreview").hidden, "stale preview hidden");
+    click("#genPreviewButton"); click("#genApplyButton");
+    ok($("#formMessages").hidden, "no problems");
+    eq(steps()[0].querySelector(":scope > .tc-perday .tc-dose").value, "20", "first dose");
+  });
+
+  await test("Venlafaxine preset: percentage method, compounded product below 37.5 mg", () => {
+    choose($("#presetSelect"), "venlafaxine"); click("#addPresetButton");
+    eq($("#genMethod").value, "percentage", "method switched");
+    type($("#genStart"), 150); type($("#genEvery"), 28); type($("#genStopBelow"), 5);
+    click("#genPreviewButton"); click("#genApplyButton");
+    ok($("#formMessages").hidden, "no problems");
+    eq(products().length, 4, "three capsule strengths and an 'other' product");
+    ok(/^Take 1 × 150 mg capsule \(150 mg, Venlafaxine XR\)|^Take 1 capsule \(150 mg\)/.test(out().sig), "sig starts at 150 mg");
+  });
+
+  await test("Build a taper: problems are shown in the builder", () => {
+    choose($("#genMethod"), "linear");
+    type($("#genStart"), 40); type($("#genStep"), 5); type($("#genEvery"), 5); type($("#genEnd"), 5);
+    click("#genPreviewButton");
+    ok(!$("#genMessages").hidden && /strength/.test($("#genMessages").textContent), "product strength needed first");
+    product(1, { strength: 5, split: 1 });
+    type($("#genEvery"), 2.5); click("#genPreviewButton");
+    ok(/whole days/.test($("#genMessages").textContent), "whole days");
+    eq(steps().length, 0, "steps untouched");
   });
 
   await test("More Info opens and closes", () => {
@@ -324,8 +387,8 @@
     const d = new Date();
     const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     eq($("#startDatePicker").value, iso, "start date");
-    ok(/\(v1\.4\)/.test(D.title), "title version");
-    ok(/v1\.4, revised/.test($("#calc_source").textContent), "footer version");
+    ok(/\(v1\.5\)/.test(D.title), "title version");
+    ok(/v1\.5, revised/.test($("#calc_source").textContent), "footer version");
   });
 
   const failed = results.filter(r => !r.ok);

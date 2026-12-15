@@ -16,6 +16,7 @@
 <ol id="results"></ol>
 <script src="../taper-engine.js"></script>
 <script src="../products.js"></script>
+<script src="../generators.js"></script>
 <script>
 // Reference cases A–F are docs/REFERENCE-CASES.md. From v1.3 a plan is { style, products, steps }:
 // v1.0's "standard" is one tablet product, "time-dose pairs" is style "times", and "variable
@@ -181,6 +182,12 @@
     expectEq([tab(5), cap(10), liq(2), oth(""), tab(5,2,"x","Prednisone 5 mg")].map(E.describeProduct),
       ["5 mg tablet", "10 mg capsule", "2 mg/mL liquid", "other formulation", "Prednisone 5 mg"]);
   });
+  test("describeProduct keeps the strength when a name is given (v1.5)", () => {
+    expectEq([tab(20,1,"a","Apo-Prednisone"), tab(5,2,"b","Pred 5mg"), tab(5,2,"c","Pred 25 mg"), { ...liq(5), label: "Redipred" }, oth("Compounded 0.5 mg/mL")].map(E.describeProduct),
+      ["20 mg tablet, Apo-Prednisone", "Pred 5mg", "5 mg tablet, Pred 25 mg", "5 mg/mL liquid, Redipred", "Compounded 0.5 mg/mL"]);
+    const names = window.TaperProducts.PRESETS.find(p => p.id === "prednisone").products.map(E.describeProduct);
+    expectEq(new Set(names).size, names.length, "each prednisone strength has its own name");
+  });
 
   // ---- Final-table checks ----
   test("Blank fields are named with their step", () => {
@@ -258,7 +265,14 @@
       expectEq(E.validate({ style: "perDay", products, steps: [] }).map(x => x.message), ["Add at least one taper step."], p.id);
       ok(p.note && p.source && p.name, `${p.id} has name, note and source`);
     }
-    expectEq(PRESETS.map(p => p.id), ["prednisone", "prednisolone-liquid", "citalopram", "escitalopram", "fluoxetine", "paroxetine", "sertraline"]);
+    expectEq(PRESETS.map(p => p.id), ["prednisone", "prednisolone-liquid", "citalopram", "escitalopram", "fluoxetine", "paroxetine", "sertraline", "venlafaxine"]);
+  });
+  test("Presets: products are named by medicine, not brand (v1.5)", () => {
+    const brands = /Apo|Redipred|Celapram|Ipca|Arrow|Fluox |Loxamine|Setrona|Enlafax|Efexor/;
+    for (const p of PRESETS) {
+      ok(!brands.test(p.products.map(x => x.label).join(" ") + p.note + p.name), `${p.id} has no brand names`);
+      ok(/check the product dispensed/.test(p.note), `${p.id} says to check the product dispensed`);
+    }
   });
   test("Presets: splitting follows the data sheets", () => {
     const get = id => PRESETS.find(p => p.id === id).products;
@@ -267,15 +281,115 @@
     expectEq(get("escitalopram").map(x => x.split), [1,1,1], "escitalopram whole (equal halves not stated)");
     expectEq(get("fluoxetine").map(x => [x.type, x.split]), [["capsule", undefined], ["tablet", 2]], "fluoxetine capsule whole, dispersible halves");
     expectEq(get("sertraline").map(x => [x.strength, x.split]), [[100,1],[50,2]], "sertraline");
+    expectEq(get("venlafaxine").map(x => [x.type, x.strength]), [["capsule",150],["capsule",75],["capsule",37.5]], "venlafaxine modified-release capsules, whole");
   });
   test("Presets: a prednisone taper from 40 mg to 1 mg can be given with the whole tablets", () => {
     const products = PRESETS.find(p => p.id === "prednisone").products.map((x, i) => ({ id: `p${i}`, ...x }));
     const plan = { style: "perDay", products, steps: [st("p0",40,1,5), st("p1",15,1,5), st("p2",7.5,1,5), st("p3",3,1,5)] };
     expectEq(E.validate(plan), []);
-    expectEq(E.calculate(plan).totalText, "10 × 20 mg tablets (Apo-Prednisone), 15 × 5 mg tablets (Apo-Prednisone), 15 × 2.5 mg tablets (Apo-Prednisone), 15 × 1 mg tablets (Apo-Prednisone)");
-    ok(!/Apo-Prednisone/.test(E.calculate(plan).sig), "the sig does not repeat a name all the products share");
+    expectEq(E.calculate(plan).totalText, "10 × 20 mg tablets (Prednisone), 15 × 5 mg tablets (Prednisone), 15 × 2.5 mg tablets (Prednisone), 15 × 1 mg tablets (Prednisone)");
+    ok(!/Prednisone/.test(E.calculate(plan).sig), "the sig does not repeat a name all the products share");
     const half = { ...plan, steps: [st("p1",2.5,1,1)] };
     ok(/can't be given with whole tablets only/.test(E.validate(half)[0].message), "half a 5 mg prednisone tablet refused");
+  });
+
+  // ---- Taper generators (generators.js, v1.5) ----
+  const G = window.TaperGenerators;
+  const asPlan = (products, r) => perDay(products.concat(r.needOther.length ? [oth("compounded", "other")] : []),
+    r.steps.map(s => st(s.productId === null ? "other" : s.productId, s.dose, 1, s.duration)));
+  const doses = r => r.steps.map(s => s.dose);
+  const falling = r => doses(r).every((d, i, a) => i === 0 || d < a[i - 1]);
+  const pred = window.TaperProducts.PRESETS.find(p => p.id === "prednisone").products.map((x, i) => ({ id: `p${i}`, ...x }));
+
+  test("Linear: prednisone 40 to 5 mg by 5 mg every 7 days", () => {
+    const r = G.linear({ products: [tab(5, 1)], start: 40, step: 5, every: 7, end: 5 });
+    expectEq(doses(r), [40, 35, 30, 25, 20, 15, 10, 5]);
+    expectEq(r.steps.every(s => s.duration === 7 && s.frequency === 1), true, "7 days, once a day");
+    expectEq(E.validate(asPlan([tab(5, 1)], r)), [], "every step can be given");
+    expectEq(E.calculate(asPlan([tab(5, 1)], r)).totalText, "252 × 5 mg tablets");
+  });
+  test("Linear: uses the fewest tablets, and says when a dose can't be given", () => {
+    const r = G.linear({ products: pred, start: 40, step: 7.5, every: 5, end: 1 });
+    expectEq(r.steps[0], { productId: "p0", dose: 40, frequency: 1, duration: 5 }, "40 mg as 2 × 20 mg");
+    expectEq(E.validate(asPlan(pred, r)), [], "every step can be given");
+    ok(falling(r), "never rises");
+    const t = G.linear({ products: [tab(5, 1)], start: 20, step: 3, every: 5, end: 5 });
+    ok(falling(t) && E.validate(asPlan([tab(5, 1)], t)).length === 0, "rounded steps stay deliverable and falling");
+    ok(t.notes.some(n => /can't be given/.test(n)), "a note says a dose was rounded");
+  });
+  test("Linear and percentage refuse unusable settings", () => {
+    ok(/at least one/.test(G.linear({ products: [], start: 40, step: 5, every: 7, end: 5 }).error), "no products");
+    ok(/must not be above/.test(G.linear({ products: [tab(5)], start: 10, step: 5, every: 7, end: 20 }).error), "end above start");
+    ok(/less than 100/.test(G.percentage({ products: [tab(5)], start: 10, percent: 100, every: 7, stopBelow: 1 }).error), "100%");
+    ok(/starting dose/.test(G.percentage({ products: [tab(5)], start: NaN, percent: 10, every: 7, stopBelow: 1 }).error), "blank start");
+  });
+  test("Percentage: steps shrink as the dose falls, all deliverable", () => {
+    const products = [tab(20, 2, "a"), liq(2, 0.1, "b")];
+    const r = G.percentage({ products, start: 20, percent: 10, every: 28, stopBelow: 0.5 });
+    ok(falling(r), "never rises");
+    expectEq(E.validate(asPlan(products, r)), [], "every step can be given");
+    const cuts = doses(r).slice(1).map((d, i) => doses(r)[i] - d);
+    ok(cuts[cuts.length - 1] < cuts[0], "later cuts are smaller in mg");
+    ok(doses(r).every((d, i, a) => i === 0 || a[i - 1] - d <= a[i - 1] * 0.1 + 0.2 + 1e-9), "each cut is at most 10% plus one 0.2 mg measuring step");
+    ok(r.notes.some(n => /0.8 → 0.6 mg is a 25% cut/.test(n)), "the large cuts near the end (0.2 mg steps) are pointed out");
+    ok(doses(r)[doses(r).length - 1] >= 0.5, "stops at the dose to stop below");
+  });
+  test("Percentage: a dead end is explained", () => {
+    const r = G.percentage({ products: [tab(5, 1)], start: 20, percent: 10, every: 14, stopBelow: 1 });
+    expectEq(doses(r), [20, 15, 10, 5]);
+    ok(r.notes.some(n => /No dose below 5 mg/.test(n)), "says the taper stops at 5 mg");
+    ok(r.notes.some(n => /larger than 10%/.test(n)), "points out the large cuts");
+  });
+  test("Percentage: venlafaxine capsules, then a compounded product below 37.5 mg", () => {
+    const products = PRESETS.find(p => p.id === "venlafaxine").products.map((x, i) => ({ id: `v${i}`, ...x }));
+    const r = G.percentage({ products, start: 150, percent: 10, every: 28, stopBelow: 3, allowOther: true });
+    expectEq(doses(r).slice(0, 7), [150, 112.5, 75, 37.5, 34, 31, 28], "capsules while they can, then 10% cuts");
+    ok(r.steps.slice(0, 4).every(s => s.productId) && r.steps.slice(4).every(s => s.productId === null), "compounded only below 37.5 mg");
+    expectEq(r.needOther, r.steps.map((s, i) => i).slice(4));
+    ok(falling(r), "never rises");
+    expectEq(E.validate(asPlan(products, r)), [], "valid once an 'other' product is added");
+    ok(doses(r)[doses(r).length - 1] >= 3, "stops at the dose to stop below");
+    const off = G.percentage({ products, start: 150, percent: 10, every: 28, stopBelow: 3 });
+    expectEq(doses(off), [150, 112.5, 75, 37.5], "without a compounded product it stops at 37.5 mg");
+  });
+
+  test("SSRI: Table 46-1 liquid volumes are reproduced (0.1 mL measuring)", () => {
+    for (const drug of ["citalopram", "escitalopram", "fluoxetine", "paroxetine"]) {
+      const t = G.TABLE_46_1[drug];
+      const l = liq(t.liquid.conc, 0.1, "l");
+      const r = G.ssri({ products: [l], drug, start: t.min, linearStep: t.linearStep, linearEvery: 28, tailEvery: 28 });
+      expectEq(r.steps.slice(1).map(s => E.formatNumber(s.dose / t.liquid.conc)), t.liquid.ml.map(E.formatNumber), drug);
+    }
+  });
+  test("SSRI: sertraline liquid (20 mg/mL, 0.05 mL) stays within half a step of the table's mg", () => {
+    // The table rounds to 0.1 mL (1.3, 0.7, 0.5 mL); measuring to 0.05 mL gives 1.25, 0.7, 0.45 mL, nearer the mg doses.
+    const t = G.TABLE_46_1.sertraline;
+    const r = G.ssri({ products: [liq(20, 0.05, "l")], drug: "sertraline", start: 50, linearStep: 25, linearEvery: 28, tailEvery: 28 });
+    expectEq(r.steps.length, 8, "minimum dose then seven tapering doses");
+    r.steps.slice(1).forEach((s, i) => ok(Math.abs(s.dose - t.tail[i]) <= 20 * 0.05 / 2 + 1e-9, `${s.dose} mg vs ${t.tail[i]} mg`));
+  });
+  test("SSRI: citalopram 40 mg with 20 mg tablets and 2 mg/mL liquid", () => {
+    const products = [tab(20, 2, "t"), liq(2, 0.1, "l")];
+    const r = G.ssri({ products, drug: "citalopram", start: 40, linearStep: 10, linearEvery: 28, tailEvery: 21 });
+    expectEq(doses(r), [40, 30, 20, 10, 5, 3.4, 2.4, 1.6, 0.8, 0.4]);
+    expectEq(r.steps.map(s => s.productId).join(""), "tttttlllll".replace(/./g, (c, i) => (i < 4 ? "t" : "l")), "tablets until the liquid is needed");
+    expectEq(r.steps.map(s => s.duration), [28, 28, 28, 28, 21, 21, 21, 21, 21, 21], "one month at the first tapering dose");
+    expectEq(r.needOther, []);
+    expectEq(E.validate(asPlan(products, r)), [], "every step can be given");
+  });
+  test("SSRI: doses no product can give are marked for an 'other' product", () => {
+    const products = [tab(20, 2, "t")];
+    const r = G.ssri({ products, drug: "citalopram", start: 20, linearStep: 10, linearEvery: 28, tailEvery: 28 });
+    expectEq(doses(r), [20, 10, 5, 3.4, 2.3, 1.5, 0.8, 0.4]);
+    expectEq(r.needOther, [2, 3, 4, 5, 6, 7]);
+    ok(r.steps.slice(2).every(s => s.productId === null), "no product set for those steps");
+    expectEq(E.validate(asPlan(products, r)), [], "valid once an 'other' product is added");
+    ok(falling(r), "never rises");
+  });
+  test("SSRI: a dose below the minimum starts from the next tapering dose", () => {
+    const r = G.ssri({ products: [liq(2, 0.1, "l")], drug: "citalopram", start: 8, linearStep: 10, linearEvery: 28, tailEvery: 28 });
+    expectEq(doses(r)[0], 5);
+    ok(r.notes.some(n => /below the minimum dose/.test(n)), "says so");
   });
 
   // ---- Dates ----

@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.4: page logic (products, steps, results, PDF).
+// Medication Tapering Calculator v1.5: page logic (products, steps, results, PDF).
 // Calculations are in taper-engine.js. Nothing entered leaves the browser.
 (function () {
   "use strict";
@@ -133,6 +133,8 @@
       blank.parentNode.removeChild(blank);
     }
     refreshProducts();
+    if (G && G.TABLE_46_1[preset.id]) { $("#genMethod").value = "ssri"; showMethod(); $("#genDrug").value = preset.id; showDrug(); }
+    else if (preset.id === "venlafaxine") { $("#genMethod").value = "percentage"; showMethod(); }
   }
 
   // values: { type, strength, split, concentration, measure, label } (any may be left out).
@@ -191,6 +193,124 @@
       for (const s of stepEls()) if (!s.querySelector(".doseTimePair")) addPair(s);
     }
     clearMessages();
+  }
+
+  // ---- Build a taper (generators.js) ----
+
+  const G = window.TaperGenerators;
+  let built = null; // the last preview: { result, products } or null
+
+  const EVIDENCE = {
+    ssri: "Aiken, Difficult to Treat Depression (Carlat), chapter 46: linear reductions to the minimum effective dose, where relapse is the main risk, then hyperbolic steps from Table 46-1 (based on serotonin transporter occupancy, after Horowitz and Taylor, Lancet Psychiatry 2019) for withdrawal. One month at the first tapering dose, then at least 2 weeks at each dose; if withdrawal symptoms appear, go back to the last comfortable dose and use smaller steps.",
+    percentage: "Hyperbolic taper: each cut is a percentage of the current dose, so the steps get smaller as the dose falls (Horowitz and Taylor, Lancet Psychiatry 2019; Maudsley Deprescribing Guidelines 2024). For antidepressants, around 10% of the current dose every 2 to 4 weeks is a common starting point, adjusted to how the person feels.",
+    linear: "The same reduction each time, as in many short courses such as a prednisone wean. Check the guidance for the medicine about the rate, particularly near the end of the taper."
+  };
+
+  function showMethod() {
+    const method = $("#genMethod").value;
+    $(".tc-builder-fields").dataset.method = method;
+    $("#genEvidence").textContent = EVIDENCE[method];
+    hidePreview();
+  }
+
+  function hidePreview() {
+    built = null;
+    $("#genPreview").hidden = true;
+    $("#genMessages").hidden = true;
+    $("#genMessages").textContent = "";
+  }
+
+  // The SSRI linear step starts from the table's usual reduction for the medicine.
+  function showDrug() {
+    const t = G.TABLE_46_1[$("#genDrug").value];
+    if (t) $("#genLinearStep").value = String(t.linearStep);
+    hidePreview();
+  }
+
+  const genNum = id => num($(id));
+
+  function buildOptions(products) {
+    const method = $("#genMethod").value;
+    if (method === "ssri") {
+      return { method, products, drug: $("#genDrug").value, start: genNum("#genStart"), linearStep: genNum("#genLinearStep"),
+        linearEvery: genNum("#genLinearEvery"), tailEvery: genNum("#genTailEvery") };
+    }
+    if (method === "percentage") {
+      return { method, products, start: genNum("#genStart"), percent: genNum("#genPercent"), every: genNum("#genEvery"), stopBelow: genNum("#genStopBelow"), allowOther: $("#genAllowOther").checked };
+    }
+    return { method, products, start: genNum("#genStart"), step: genNum("#genStep"), every: genNum("#genEvery"), end: genNum("#genEnd") };
+  }
+
+  const OTHER_LABEL = "Liquid or compounded product from a pharmacy";
+
+  function previewTaper() {
+    hidePreview();
+    const plan = readPlan();
+    // Product problems first: the generators need real strengths.
+    const productProblems = E.validate({ style: "perDay", products: plan.products, steps: [] }).filter(p => p.product !== null && p.product !== undefined);
+    if (productProblems.length) {
+      showMessages($("#genMessages"), productProblems.map(p => p.message), productProblems);
+      return;
+    }
+    const o = buildOptions(plan.products);
+    const days = [o.every, o.linearEvery, o.tailEvery].filter(x => x !== undefined);
+    let result;
+    if (days.some(d => Number.isFinite(d) && (d < 1 || !Number.isInteger(d)))) result = { error: "Enter whole days (1 or more)." };
+    else result = G[o.method](o);
+    if (result.error) { showMessages($("#genMessages"), [result.error], []); return; }
+
+    const names = {};
+    productEls().forEach((el, i) => { names[el.dataset.id] = `Product ${i + 1}: ${E.describeProduct(readProduct(el))}`; });
+    const body = $("#genPreview tbody");
+    body.textContent = "";
+    result.steps.forEach((s, i) => {
+      const tr = document.createElement("tr");
+      const p = plan.products.find(x => x.id === s.productId);
+      // "Product 2: 1½ × 50 mg tablets" (the mg are in their own column)
+      const amount = p ? (E.scheduleDosage(s.dose, p).match(/\((.*)\)$/) || [])[1] : null;
+      const what = p ? `${names[s.productId].split(":")[0]}: ${amount || "as labelled"}` : `Other: ${OTHER_LABEL.toLowerCase()} (added when used)`;
+      for (const text of [String(i + 1), E.formatNumber(s.dose), what, String(s.duration)]) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        tr.appendChild(td);
+      }
+      body.appendChild(tr);
+    });
+    const notes = $("#genNotes");
+    notes.textContent = "";
+    for (const text of result.notes) {
+      const div = document.createElement("div");
+      div.className = "tc-preset-note";
+      div.textContent = text;
+      notes.appendChild(div);
+    }
+    notes.hidden = !result.notes.length;
+    built = result;
+    $("#genPreview").hidden = false;
+  }
+
+  // Puts the previewed steps in the taper schedule (once a day, same-dose style).
+  function applyTaper() {
+    if (!built) return;
+    let otherId = null;
+    if (built.steps.some(s => s.productId === null)) {
+      const existing = productEls().find(el => readProduct(el).type === "other" && readProduct(el).label === OTHER_LABEL);
+      otherId = (existing || addProduct({ type: "other", label: OTHER_LABEL })).dataset.id;
+    }
+    $("#dosingStyle").value = "perDay";
+    showStyle();
+    for (const el of stepEls()) el.remove();
+    for (const s of built.steps) {
+      const el = addStep();
+      el.querySelector(".tc-product-select").value = s.productId === null ? otherId : s.productId;
+      el.querySelector(":scope > .tc-perday .tc-dose").value = String(s.dose);
+      el.querySelector(".tc-frequency").value = "1";
+      el.querySelector(".tc-duration").value = String(s.duration);
+    }
+    renumberSteps();
+    hidePreview();
+    calculate();
+    $("#taperScheduleDiv").scrollIntoView({ block: "start" });
   }
 
   // ---- Messages beside the form (no alert pop-ups) ----
@@ -388,6 +508,18 @@
       $("#presetSelect").value = "";
     });
 
+    for (const [id, t] of Object.entries(G.TABLE_46_1)) $("#genDrug").add(new Option(t.name, id));
+    $("#genMethod").addEventListener("change", showMethod);
+    $("#genDrug").addEventListener("change", showDrug);
+    $("#genPreviewButton").addEventListener("click", previewTaper);
+    $("#genApplyButton").addEventListener("click", applyTaper);
+    // A changed setting or product means the preview no longer matches.
+    $(".tc-builder-fields").addEventListener("input", () => { if (built) hidePreview(); });
+    $(".tc-builder-fields").addEventListener("change", () => { if (built) hidePreview(); });
+    $("#productList").addEventListener("input", () => { if (built) hidePreview(); });
+    showMethod();
+    showDrug();
+
     $("#dosingStyle").addEventListener("change", showStyle);
     $("#addProductButton").addEventListener("click", () => addProduct({ type: "tablet" }));
     $("#addTaperStepButton").addEventListener("click", addStep);
@@ -431,7 +563,7 @@
   }
 
   // For the page tests and later phases (generators fill the form through these).
-  window.TaperApp = { addProduct, addPreset, addStep, addPair, readPlan, calculate, refreshProducts };
+  window.TaperApp = { addProduct, addPreset, addStep, addPair, readPlan, calculate, refreshProducts, previewTaper, applyTaper };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();

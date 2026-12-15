@@ -1,0 +1,261 @@
+// Medication Tapering Calculator v1.5: taper generators (pure functions, no DOM).
+// Each generator suggests once-a-day steps from the products entered; the page puts them in the
+// taper table, where everything stays editable and is checked again like any hand-made step.
+//
+//   linear(opts)      fixed mg reduction every N days (e.g. a short prednisone wean)
+//   percentage(opts)  reduce by a fixed percentage of the current dose (a hyperbolic taper: the
+//                     steps get smaller as the dose falls), optionally after a linear phase
+//   ssri(opts)        Aiken, Difficult to Treat Depression (Carlat), chapter 46 and Table 46-1:
+//                     linear to the minimum effective dose, one month at the first tapering dose,
+//                     then the table's long tail
+//
+// Each returns { steps: [{ productId, dose, frequency: 1, duration }], notes: [...], needOther,
+// error }. needOther lists step indexes that no product entered can give; the page then adds an
+// "other" product (liquid or compounded, arranged with a pharmacy) for them.
+(function (root) {
+  "use strict";
+  const EPS = 1e-6;
+  const MAX_STEPS = 60;
+  const MAX_UNITS = 10; // never suggest more than 10 tablets or capsules in one dose
+  const r6 = x => Math.round(x * 1e6) / 1e6;
+  const isNum = x => typeof x === "number" && Number.isFinite(x);
+  const fmt = x => parseFloat(x.toFixed(2)).toString();
+
+  // Table 46-1 (Aiken C. Difficult to Treat Depression: A Carlat Guide, ch. 46): minimum daily dose
+  // (about 80% serotonin transporter occupancy), tapering doses in mg/day, and the book's liquid
+  // conversion (concentration mg/mL and mL/day) used to check this calculator's rounding.
+  const TABLE_46_1 = {
+    citalopram:   { name: "Citalopram",   min: 20, tail: [10, 5, 3.4, 2.3, 1.5, 0.8, 0.4], linearStep: 10, liquid: { conc: 2, ml: [5, 2.5, 1.7, 1.2, 0.8, 0.4, 0.2] } },
+    escitalopram: { name: "Escitalopram", min: 10, tail: [5, 2.7, 1.7, 1.2, 0.7, 0.4, 0.2], linearStep: 5, liquid: { conc: 1, ml: [5, 2.7, 1.7, 1.2, 0.7, 0.4, 0.2] } },
+    fluoxetine:   { name: "Fluoxetine",   min: 20, tail: [8.5, 4.5, 2.7, 1.7, 1.0, 0.6, 0.3], linearStep: 10, liquid: { conc: 4, ml: [2.1, 1.1, 0.7, 0.4, 0.3, 0.2, 0.1] } },
+    fluvoxamine:  { name: "Fluvoxamine",  min: 50, tail: [25, 15, 10, 8, 5, 2, 1], linearStep: 50, liquid: null },
+    paroxetine:   { name: "Paroxetine",   min: 20, tail: [11.4, 7.4, 5.0, 3.4, 2.2, 1.3, 0.6], linearStep: 10, liquid: { conc: 2, ml: [5.7, 3.7, 2.5, 1.7, 1.1, 0.7, 0.3] } },
+    sertraline:   { name: "Sertraline",   min: 50, tail: [25, 14, 9.1, 5.9, 3.8, 2.2, 0.9], linearStep: 25, liquid: { conc: 20, ml: [1.3, 0.7, 0.5, 0.3, 0.2, 0.1, 0.05] } }
+  };
+
+  // Smallest amount (mg) each product can give in one dose, or null for "other" (anything).
+  function unitOf(p) {
+    if (p.type === "tablet") return p.strength / p.split;
+    if (p.type === "capsule") return p.strength;
+    if (p.type === "liquid") return p.concentration * p.measure;
+    return null;
+  }
+  const usable = products => products.filter(p => p.type !== "other" && isNum(unitOf(p)) && unitOf(p) > 0);
+  // Units of a dose, for preferring fewer tablets. A liquid dose counts as one.
+  const unitsFor = (dose, p) => (p.type === "liquid" ? 1 : r6(dose / p.strength));
+
+  // Candidate doses near `target` from every usable product: [{ dose, productId, units }].
+  function candidates(target, products) {
+    const out = [];
+    for (const p of usable(products)) {
+      const u = unitOf(p);
+      const k = r6(target / u);
+      for (const n of [Math.floor(k + EPS), Math.ceil(k - EPS)]) {
+        if (n < 1) continue;
+        const dose = r6(n * u);
+        if (p.type !== "liquid" && unitsFor(dose, p) > MAX_UNITS + EPS) continue;
+        out.push({ dose, productId: p.id, units: unitsFor(dose, p) });
+      }
+    }
+    return out;
+  }
+
+  // Tablets and capsules before liquids: a liquid is for the doses they can't give.
+  const SOLID_TOLERANCE = 0.1; // a tablet dose up to 10% above the target beats a liquid dose
+  const isSolid = (x, products) => products.find(p => p.id === x.productId).type !== "liquid";
+
+  // Best product for an exact dose: tablets or capsules first, fewest units, then list order.
+  function exact(dose, products) {
+    const c = candidates(dose, products).filter(x => Math.abs(x.dose - dose) < EPS);
+    c.sort((a, b) => (isSolid(b, products) - isSolid(a, products)) || a.units - b.units);
+    return c[0] || null;
+  }
+
+  // The deliverable dose nearest to target that is below `below` (strictly). A tie goes to the
+  // larger dose (the smaller cut). null if there is none.
+  function nearestBelow(target, below, products) {
+    const c = candidates(target, products).filter(x => x.dose < below - EPS);
+    // also consider the next lower doses when rounding up hit the ceiling
+    if (!c.length) {
+      for (const p of usable(products)) {
+        const u = unitOf(p);
+        const n = Math.ceil(r6(below / u) - EPS) - 1;
+        if (n >= 1) c.push({ dose: r6(n * u), productId: p.id, units: unitsFor(r6(n * u), p) });
+      }
+    }
+    if (!c.length) return null;
+    // Nearest first; a tablet or capsule dose up to 10% above the target (a gentler cut, never a
+    // bigger one) counts as nearer than any liquid dose.
+    const score = x => {
+      const rel = Math.abs(x.dose - target) / target;
+      return isSolid(x, products) && x.dose >= target - EPS && rel <= SOLID_TOLERANCE + EPS ? rel - 1 : rel;
+    };
+    c.sort((a, b) => score(a) - score(b) || b.dose - a.dose || a.units - b.units);
+    return c[0];
+  }
+
+  function checkCommon(o, needed) {
+    for (const [k, label] of needed) {
+      if (!isNum(o[k]) || o[k] <= 0) return `Enter the ${label}.`;
+    }
+    if (!usable(o.products).length) return "Enter at least one tablet, capsule or liquid product first (with its strength or concentration).";
+    return null;
+  }
+
+  // ---- Fixed amount ----
+  // o: { products, start, step, every (days), end (lowest dose given before stopping) }
+  function linear(o) {
+    const err = checkCommon(o, [["start", "starting dose"], ["step", "reduction"], ["every", "days at each dose"], ["end", "last dose"]]);
+    if (err) return { steps: [], notes: [], needOther: [], error: err };
+    if (o.end > o.start + EPS) return { steps: [], notes: [], needOther: [], error: "The last dose must not be above the starting dose." };
+    const steps = [];
+    const notes = [];
+    let target = o.start;
+    let prev = Infinity;
+    while (target >= o.end - EPS && steps.length < MAX_STEPS) {
+      const pick = exact(target, o.products) || nearestBelow(target, prev, o.products);
+      if (!pick) break;
+      if (Math.abs(pick.dose - target) > EPS) notes.push(`${fmt(target)} mg can't be given with these products; ${fmt(pick.dose)} mg is used instead.`);
+      steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration: o.every });
+      prev = pick.dose;
+      target = r6(target - o.step);
+    }
+    if (steps.length >= MAX_STEPS) notes.push(`Stopped at ${MAX_STEPS} steps.`);
+    return { steps, notes, needOther: [], error: steps.length ? null : "No step could be made with these products." };
+  }
+
+  // ---- Percentage of the current dose (hyperbolic) ----
+  // o: { products, start, percent (e.g. 10), every (days), stopBelow (stop once the next dose
+  //      would be below this), linearTo?, linearStep? (optional linear phase first),
+  //      allowOther? (below what the products can give, carry on with doses for an "other",
+  //      compounded product, rounded to 2 significant figures, at least 0.1 mg) }
+  function percentage(o) {
+    const err = checkCommon(o, [["start", "starting dose"], ["percent", "percentage"], ["every", "days at each dose"], ["stopBelow", "dose to stop below"]]);
+    if (err) return { steps: [], notes: [], needOther: [], error: err };
+    if (o.percent >= 100) return { steps: [], notes: [], needOther: [], error: "The percentage must be less than 100." };
+    const steps = [];
+    const notes = [];
+    const needOther = [];
+    let prev = Infinity;
+    const push = (target) => {
+      let pick = (target < prev - EPS && exact(target, o.products)) || nearestBelow(target, prev, o.products);
+      if (o.allowOther && steps.length) {
+        // Below the smallest dose any product can give, a compounded product takes over.
+        const own = r6(Math.max(0.1, Number(target.toPrecision(2))));
+        const smallest = Math.min(...usable(o.products).map(unitOf));
+        const far = !pick || target < smallest - EPS;
+        if (far && own < prev - EPS) {
+          needOther.push(steps.length);
+          steps.push({ productId: null, dose: own, frequency: 1, duration: o.every });
+          prev = own;
+          return true;
+        }
+      }
+      if (!pick) return false;
+      steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration: o.every });
+      prev = pick.dose;
+      return true;
+    };
+    let dose = o.start;
+    if (!push(dose)) return { steps: [], notes: [], needOther: [], error: "No step could be made with these products." };
+    // Optional linear phase.
+    if (isNum(o.linearTo) && isNum(o.linearStep) && o.linearStep > 0) {
+      while (prev - o.linearStep >= o.linearTo - EPS && steps.length < MAX_STEPS) {
+        if (!push(r6(prev - o.linearStep))) break;
+      }
+    }
+    // Percentage phase: each target is the last dose given, less the percentage.
+    while (steps.length < MAX_STEPS) {
+      const target = prev * (1 - o.percent / 100);
+      if (target < o.stopBelow - EPS) break;
+      const before = prev;
+      if (!push(target)) { notes.push(`No dose below ${fmt(before)} mg can be given with these products, so the taper stops there. Add a smaller tablet or a liquid to go further.`); break; }
+      if (prev < o.stopBelow - EPS) { steps.pop(); prev = before; break; } // the nearest dose that can be given is already below it
+      const cut = 100 * (before - prev) / before;
+      if (cut > o.percent * 1.5 + EPS && cut > 15) notes.push(`${fmt(before)} → ${fmt(prev)} mg is a ${Math.round(cut)}% cut, larger than ${fmt(o.percent)}%, because the products can't give anything closer.`);
+    }
+    if (steps.length >= MAX_STEPS) notes.push(`Stopped at ${MAX_STEPS} steps: use a larger percentage, or a higher dose to stop below.`);
+    if (needOther.length) notes.push(`The products entered can't give ${needOther.length === 1 ? "one dose" : `${needOther.length} doses`} (rounded to 2 significant figures). An "Other" product (a liquid or compounded product arranged with a pharmacy) is used for ${needOther.length === 1 ? "it" : "them"}.`);
+    return { steps, notes, needOther, error: null };
+  }
+
+  // ---- Chapter 46 SSRI taper ----
+  // o: { products, drug, start (current mg/day), linearStep, linearEvery (days), tailEvery (days) }
+  // Liquids round each tail dose to their measuring step (as Table 46-1's liquid column does), so
+  // the mg given can differ a little from the table; the step's dose is the mg actually given.
+  function ssri(o) {
+    const t = TABLE_46_1[o.drug];
+    if (!t) return { steps: [], notes: [], needOther: [], error: "Choose a medicine." };
+    const err = checkCommon(o, [["start", "current daily dose"], ["linearEvery", "days between linear reductions"], ["tailEvery", "days at each tapering dose"]]);
+    if (err && !/product/.test(err)) return { steps: [], notes: [], needOther: [], error: err };
+    const products = o.products;
+    const steps = [];
+    const notes = [];
+    const needOther = [];
+    let prev = Infinity;
+
+    // 1. Linear reductions to the minimum effective dose (the start dose counts as the first step).
+    if (o.start > t.min + EPS) {
+      if (!(isNum(o.linearStep) && o.linearStep > 0)) return { steps: [], notes: [], needOther: [], error: "Enter the linear reduction." };
+      let target = o.start;
+      while (target > t.min + EPS && steps.length < MAX_STEPS) {
+        const pick = exact(target, products) || nearestBelow(target, prev, products);
+        if (!pick) return { steps: [], notes: [], needOther: [], error: `${fmt(target)} mg can't be given with these products.` };
+        steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration: o.linearEvery });
+        prev = pick.dose;
+        target = Math.max(t.min, r6(target - o.linearStep));
+      }
+      notes.push(`Linear reductions of ${fmt(o.linearStep)} mg every ${o.linearEvery} days down to the minimum dose: at this stage the main risk is relapse, not withdrawal (chapter 46). Longer gaps may suit people with past withdrawal problems or long treatment.`);
+    } else if (o.start < t.min - EPS) {
+      notes.push(`The current dose is below the minimum dose in Table 46-1 (${t.min} mg); the taper starts from the first tapering dose below it.`);
+    }
+
+    // 2. The minimum dose, then the table's tail.
+    const doses = [];
+    if (o.start >= t.min - EPS) doses.push(t.min);
+    for (const d of t.tail) if (d < Math.min(o.start, t.min) + EPS || o.start >= t.min - EPS) doses.push(d);
+    const tail = doses.filter((d, i) => i === 0 || d < doses[i - 1] - EPS);
+    const liquid = products.find(p => p.type === "liquid" && isNum(p.concentration) && p.concentration > 0 && isNum(p.measure) && p.measure > 0);
+    let firstTail = true;
+    for (const target of tail) {
+      if (target >= prev - EPS) continue;
+      let pick = exact(target, products);
+      let note = null;
+      if (!pick && liquid) {
+        const n = Math.round(r6(target / liquid.concentration / liquid.measure));
+        if (n >= 1) {
+          const dose = r6(n * liquid.measure * liquid.concentration);
+          if (dose < prev - EPS) {
+            pick = { dose, productId: liquid.id };
+            if (Math.abs(dose - target) > EPS) note = `${fmt(target)} mg is ${fmt(r6(n * liquid.measure))} mL of the ${fmt(liquid.concentration)} mg/mL liquid to the nearest ${liquid.measure} mL, which is ${fmt(dose)} mg.`;
+          }
+        }
+      }
+      const isMin = Math.abs(target - t.min) < EPS && o.start >= t.min - EPS;
+      const duration = isMin ? o.linearEvery : (firstTail ? 28 : o.tailEvery);
+      if (!isMin) firstTail = false;
+      if (pick) {
+        steps.push({ productId: pick.productId, dose: pick.dose, frequency: 1, duration });
+        prev = pick.dose;
+        if (note) notes.push(note);
+      } else {
+        needOther.push(steps.length);
+        steps.push({ productId: null, dose: target, frequency: 1, duration });
+        prev = target;
+      }
+    }
+    // The minimum dose step was already given by the linear phase if it ended there.
+    for (let i = 1; i < steps.length; i++) {
+      if (Math.abs(steps[i].dose - steps[i - 1].dose) < EPS) { steps.splice(i, 1); i--; }
+    }
+    notes.push(`Minimum dose ${t.min} mg, then one month at the first tapering dose and reassess, then ${o.tailEvery} days at each later dose (chapter 46: at least 2 weeks a step, about 4 on average; smaller steps rather than longer gaps if withdrawal symptoms appear). Doses from Table 46-1.`);
+    if (needOther.length) notes.push(`The products entered can't give ${needOther.length === 1 ? "one dose" : `${needOther.length} doses`} in the tail. An "Other" product (a liquid or compounded product arranged with a pharmacy) has been added for ${needOther.length === 1 ? "it" : "them"}; or add a liquid product and build again.`);
+    // Fix the indexes after removing duplicates.
+    const fixed = steps.map((s, i) => (s.productId === null ? i : -1)).filter(i => i >= 0);
+    return { steps, notes, needOther: fixed, error: null };
+  }
+
+  const api = { TABLE_46_1, linear, percentage, ssri, nearestBelow, exact };
+  root.TaperGenerators = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof window !== "undefined" ? window : globalThis);

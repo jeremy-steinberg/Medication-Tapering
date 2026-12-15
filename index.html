@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v1.5 (15 Dec 2026): "Build a taper" suggests once-a-day steps from the products entered: the same amount each time, a percentage of the current dose (hyperbolic), or the chapter 46 SSRI taper (linear to the minimum dose, then Table 46-1). Preview first; the steps replace the schedule and stay editable. Doses no product can give get an "other" product (liquid or compounded from a pharmacy). Product names now always show the strength, so products of one brand can be told apart. -->
 <!-- v1.4 (15 Dec 2026): optional NZ product presets (prednisone tablets, prednisolone oral liquid, citalopram, escitalopram, fluoxetine, paroxetine, sertraline). Each fills in product rows with the splitting the data sheet supports, the brand, and a note on its source and funding; all stay editable. -->
 <!-- v1.3 (15 Dec 2026): one schedule model. The three calculator types are replaced by a products list (tablets with their own splitting setting, capsules, liquids in mg/mL measured to a chosen step, or another formulation given "as labelled") and a dosing style (same dose a number of times a day, or set times of day). Each step can use any product, so a taper can go from tablets to a liquid. Switching dosing style keeps what was entered for both. Liquid doses print in mL, with a warning below 0.2 mL. -->
 <!-- v1.2 (15 Dec 2026): every dose is checked against how far the tablets may be split (whole, halves or quarters; halves by default), with the nearest doses that can be given. Sig rewritten in plain wording with the mg dose and ½ ¼ ¾ (no raw fractions such as 0.3333). Quantities say what they assume about the rest of a split tablet. Stricter checks: no zero or negative values, whole days and whole times a day, no empty or repeated dose-time pairs; a rise between steps is pointed out without stopping the calculation. -->
@@ -8,8 +9,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Medication Tapering Calculator (v1.4)</title>
-  <link rel="stylesheet" href="styles.css?v=1.4">
+  <title>Medication Tapering Calculator (v1.5)</title>
+  <link rel="stylesheet" href="styles.css?v=1.5">
 </head>
 <body>
 <div id="taperingCalculator">
@@ -36,6 +37,42 @@
     <div id="presetNotes" class="tc-preset-notes" hidden></div>
     <div id="productList"></div>
     <button type="button" id="addProductButton" class="tc-secondary">Add Product</button>
+
+    <details id="builder" class="tc-builder">
+      <summary>Build a taper from these products (optional)</summary>
+      <p class="tc-hint">Suggests once-a-day steps using only the doses the products above can give. The steps replace the taper schedule below, where every step can still be changed.</p>
+      <div class="tc-builder-fields" data-method="ssri">
+        <div class="input-group"><label for="genMethod">Method:</label>
+          <select id="genMethod" class="tc-select">
+            <option value="ssri">SSRI taper (chapter 46, Table 46-1)</option>
+            <option value="percentage">Percentage of the current dose (hyperbolic)</option>
+            <option value="linear">Same amount each time (linear)</option>
+          </select></div>
+        <div class="input-group tc-gen-ssri"><label for="genDrug">Medicine:</label>
+          <select id="genDrug" class="tc-select"></select></div>
+        <div class="input-group"><label for="genStart">Current dose (mg a day):</label><input type="number" id="genStart" inputmode="decimal" min="0" step="any"></div>
+        <div class="input-group tc-gen-ssri"><label for="genLinearStep">Reduce by (mg) until the minimum dose:</label><input type="number" id="genLinearStep" inputmode="decimal" min="0" step="any"></div>
+        <div class="input-group tc-gen-ssri"><label for="genLinearEvery">Days at each dose until then:</label><input type="number" id="genLinearEvery" inputmode="numeric" min="1" step="1" value="28"></div>
+        <div class="input-group tc-gen-ssri"><label for="genTailEvery">Days at each later tapering dose:</label><input type="number" id="genTailEvery" inputmode="numeric" min="1" step="1" value="28"></div>
+        <div class="input-group tc-gen-linear"><label for="genStep">Reduce by (mg) each time:</label><input type="number" id="genStep" inputmode="decimal" min="0" step="any"></div>
+        <div class="input-group tc-gen-linear"><label for="genEnd">Last dose before stopping (mg):</label><input type="number" id="genEnd" inputmode="decimal" min="0" step="any"></div>
+        <div class="input-group tc-gen-percentage"><label for="genPercent">Reduce by (% of the current dose):</label><input type="number" id="genPercent" inputmode="decimal" min="0" max="99" step="any" value="10"></div>
+        <div class="input-group tc-gen-percentage"><label for="genStopBelow">Stop once the dose would fall below (mg):</label><input type="number" id="genStopBelow" inputmode="decimal" min="0" step="any"></div>
+        <div class="input-group tc-gen-percentage tc-check"><label for="genAllowOther"><input type="checkbox" id="genAllowOther" checked> Below the smallest dose the products can give, carry on with a compounded product</label></div>
+        <div class="input-group tc-gen-linear tc-gen-percentage"><label for="genEvery">Days at each dose:</label><input type="number" id="genEvery" inputmode="numeric" min="1" step="1"></div>
+      </div>
+      <p id="genEvidence" class="tc-hint"></p>
+      <button type="button" id="genPreviewButton" class="tc-secondary">Preview taper</button>
+      <div id="genMessages" class="tc-messages" role="alert" aria-live="assertive" hidden></div>
+      <div id="genPreview" hidden>
+        <table class="tc-gen-table">
+          <thead><tr><th scope="col">Step</th><th scope="col">mg a day</th><th scope="col">Product</th><th scope="col">Days</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div id="genNotes" class="tc-preset-notes"></div>
+        <button type="button" id="genApplyButton">Replace the taper schedule with these steps</button>
+      </div>
+    </details>
 
     <label for="dosingStyle">Dosing:</label>
     <select id="dosingStyle" class="tc-select">
@@ -74,7 +111,7 @@
 
   <div id="calc_source">
     <p>Calculator written by Dr Jeremy Steinberg, GP, Auckland, <a href="https://www.jackofallorgans.com/contact" target="_top">contact</a> for suggestions.</p>
-    <p>Medication Tapering Calculator v1.4, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
+    <p>Medication Tapering Calculator v1.5, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
   </div>
 </div>
 
@@ -143,9 +180,10 @@
 </template>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="taper-engine.js?v=1.4"></script>
-<script src="products.js?v=1.4"></script>
-<script src="app.js?v=1.4"></script>
-<script src="frame-height.js?v=1.4"></script>
+<script src="taper-engine.js?v=1.5"></script>
+<script src="products.js?v=1.5"></script>
+<script src="generators.js?v=1.5"></script>
+<script src="app.js?v=1.5"></script>
+<script src="frame-height.js?v=1.5"></script>
 </body>
 </html>
