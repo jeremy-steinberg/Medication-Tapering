@@ -86,7 +86,7 @@
   });
   test("Reference case E (v1.0 printed 0.3333333333333333): a third of a tablet is refused", () => {
     const p = E.validate(perDay([tab(15)], [st("t15",5,1,7)]));
-    ok(/^Step 1: 5 mg is 0\.33 of a 15 mg tablet, which can't be given with halves\. Nearest doses that can be given: 7\.5 mg\./.test(p[0].message), p[0].message);
+    ok(/^Step 1: 5 mg is 0\.333 of a 15 mg tablet, which can't be given with halves\. Nearest doses that can be given: 7\.5 mg\./.test(p[0].message), p[0].message);
   });
 
   refCase("F (removed middle step)", perDay([tab(5)], [st("t5",10,2,7), st("t5",5,2,7)]), {
@@ -343,21 +343,25 @@
     const cuts = doses(r).slice(1).map((d, i) => doses(r)[i] - d);
     ok(cuts[cuts.length - 1] < cuts[0], "later cuts are smaller in mg");
     ok(doses(r).every((d, i, a) => i === 0 || a[i - 1] - d <= a[i - 1] * 0.1 + 0.2 + 1e-9), "each cut is at most 10% plus one 0.2 mg measuring step");
-    ok(r.notes.some(n => /0.8 → 0.6 mg is a 25% cut/.test(n)), "the large cuts near the end (0.2 mg steps) are pointed out");
+    ok(r.cautions.some(n => /0\.8 → 0\.6 mg is a 25% cut/.test(n)), "the large cuts near the end (0.2 mg steps) must be accepted (v2.1 cautions)");
     ok(doses(r)[doses(r).length - 1] >= 0.5, "stops at the dose to stop below");
   });
   test("Percentage: a dead end is explained", () => {
     const r = G.percentage({ products: [tab(5, 1)], start: 20, percent: 10, every: 14, stopBelow: 1 });
     expectEq(doses(r), [20, 15, 10, 5]);
     ok(r.notes.some(n => /No dose below 5 mg/.test(n)), "says the taper stops at 5 mg");
-    ok(r.notes.some(n => /larger than 10%/.test(n)), "points out the large cuts");
+    ok(r.cautions.some(n => /more than the 10% asked for/.test(n)) && r.cautions.some(n => /tick the compounded product/.test(n)), "the large cuts must be accepted, and the compounded option is named");
   });
-  test("Percentage: venlafaxine capsules, then a compounded product below 37.5 mg", () => {
+  test("Percentage: venlafaxine 10% cuts, compounded wherever the capsules would cut more than 15% (v2.1 audit)", () => {
     const products = PRESETS.find(p => p.id === "venlafaxine").products.map((x, i) => ({ id: `v${i}`, ...x }));
     const r = G.percentage({ products, start: 150, percent: 10, every: 28, stopBelow: 3, allowOther: true });
-    expectEq(doses(r).slice(0, 7), [150, 112.5, 75, 37.5, 34, 31, 28], "capsules while they can, then 10% cuts");
-    ok(r.steps.slice(0, 4).every(s => s.productId) && r.steps.slice(4).every(s => s.productId === null), "compounded only below 37.5 mg");
-    expectEq(r.needOther, r.steps.map((s, i) => i).slice(4));
+    expectEq(doses(r).slice(0, 8), [150, 135, 120, 112.5, 100, 90, 81, 75], "no 25%, 33% or 50% cuts");
+    ok(doses(r).every((d, i, a) => i === 0 || (a[i - 1] - d) / a[i - 1] <= 0.15 + 1e-9), "no cut over 15%");
+    expectEq(r.cautions, [], "nothing to accept");
+    expectEq(r.needOther, r.steps.map((s, i) => (s.productId === null ? i : -1)).filter(i => i >= 0));
+    const noOther = G.percentage({ products, start: 150, percent: 10, every: 28, stopBelow: 37.5, allowOther: false });
+    expectEq(doses(noOther), [150, 112.5, 75, 37.5], "without a compounded product: capsules only");
+    expectEq(noOther.cautions.length, 3, "and each large cut must be accepted");
     ok(falling(r), "never rises");
     expectEq(E.validate(asPlan(products, r)), [], "valid once an 'other' product is added");
     ok(doses(r)[doses(r).length - 1] >= 3, "stops at the dose to stop below");
@@ -392,7 +396,7 @@
   });
 
   test("Generators never start above the dose, never repeat or rise, and refuse a start that needs more than 10 tablets (v1.8 audit)", () => {
-    expectEq(doses(G.linear({ products: [tab(25, 4, "q")], start: 30, step: 2.5, every: 7, end: 10 })), [25, 18.75, 12.5], "30 mg isn't possible: starts at 25, not 31.25, and no repeats");
+    ok(/30 mg, the current dose, can't be given exactly with these products \(the nearest is 25 mg\)/.test(G.linear({ products: [tab(25, 4, "q")], start: 30, step: 2.5, every: 7, end: 10 }).error), "30 mg isn't possible: refused (v2.1), never 25 or 31.25");
     expectEq(doses(G.linear({ products: [tab(50, 4, "q")], start: 100, step: 10, every: 7, end: 10 })), [100, 87.5, 75, 62.5, 50, 37.5, 25, 12.5], "no repeated 50 mg");
     const flu = G.ssri({ products: [tab(20, 1, "a"), cap(100, "b")], drug: "fluvoxamine", start: 200, linearStep: 5, linearEvery: 28, tailEvery: 21 });
     ok(falling(flu), `falling: ${doses(flu)}`);
@@ -422,11 +426,13 @@
       if (r.error) continue;
       checked++;
       const d = doses(r);
-      if (!(d.every(x => x > 0 && Number.isFinite(x)) && falling(r) && r.steps.length <= 60 && d[0] <= start + 1e-6)) throw new Error(`${m} ${JSON.stringify(o)} gave ${d}`);
+      if (!(d.every(x => x > 0 && Number.isFinite(x)) && falling(r) && r.steps.length < 60 && d[0] <= start + 1e-6)) throw new Error(`${m} ${JSON.stringify(o)} gave ${d}`);
+      if (!(m === "ssri" && start < G.TABLE_46_1[o.drug].min) && Math.abs(d[0] - start) > 1e-6) throw new Error(`${m} ${JSON.stringify(o)} started at ${d[0]}, not ${start}`);
+      if (m === "percentage" && o.allowOther && !d.every((x, k) => k === 0 || (d[k - 1] - x) / d[k - 1] <= o.percent * 1.5 / 100 + 1e-6 || r.cautions.length)) throw new Error(`${m} ${JSON.stringify(o)} cut too much without a caution: ${d}`);
       const v = E.validate(asPlan(products, r));
       if (v.length) throw new Error(`${m} ${JSON.stringify(o)}: ${v[0].message}`);
     }
-    ok(checked > 2000, `checked ${checked}`);
+    ok(checked > 1500, `checked ${checked}`);
   });
 
   test("SSRI: Table 46-1 liquid volumes are reproduced (0.1 mL measuring)", () => {
@@ -524,7 +530,7 @@
     expectEq(pairsText(r.steps[0]), "m150 n150", "times sorted morning first; evenly split");
     expectEq(pairsText(r.steps[r.steps.length - 1]), "n25");
     const fast = G.percentage({ products: GABA, start: 3600, percent: 25, every: 7, stopBelow: 100, times: TDS, maxPerWeek: 300 });
-    ok(fast.notes.some(n => /^Steps 2, 3, 4, 5 cut more than 300 mg a week/.test(n)), "flagged: " + fast.notes.join(" | "));
+    ok(fast.cautions.some(n => /^Steps 2, 3, 4, 5 cut more than 300 mg a week/.test(n)), "flagged: " + fast.cautions.join(" | "));
     const once = G.percentage({ products: GABA, start: 900, percent: 10, every: 14, stopBelow: 100 });
     ok(once.steps.every(s => !s.pairs), "no times, no pairs: once-a-day steps as before");
   });
@@ -600,6 +606,54 @@
     const VEN = [{ id: "v150", type: "capsule", strength: 150 }, { id: "v75", type: "capsule", strength: 75 }, { id: "v37", type: "capsule", strength: 37.5 }];
     const r = G.percentage({ products: VEN, start: 225, percent: 10, every: 28, stopBelow: 37.5, combine: true });
     expectEq(doses(r), [225, 187.5, 150, 112.5, 75, 37.5]);
+  });
+
+  // ---- External audit of v1.5 (v2.1 safety release) ----
+  const preset = (id, prefix) => PRESETS.find(p => p.id === id).products.map((x, i) => ({ id: `${prefix}${i}`, medicine: PRESETS.find(p => p.id === id).medicine, ...x }));
+  test("Audit 1: one medicine per taper; a prednisone tablet in a citalopram taper is refused", () => {
+    const products = preset("prednisone", "pr").concat(preset("citalopram", "ci"));
+    const mixed = perDay(products, [st("pr0", 20, 1, 28), st("ci0", 10, 1, 28)]);
+    ok(/more than one medicine \(Prednisone and Citalopram\)/.test(E.validate(mixed).map(p => p.message).join(" ")), "mixed medicines refused");
+    expectEq(E.validate(perDay(products, [st("ci0", 20, 1, 28), st("ci0", 10, 1, 28)])), [], "citalopram only is fine with prednisone products listed");
+    const anyCombine = E.validate(perDay(products, [st("combine", 25, 1, 7)]));
+    ok(/would mix medicines/.test(anyCombine[0].message), "combined strengths across medicines refused: " + anyCombine[0].message);
+    expectEq(E.validate(perDay(products, [st("combine:prednisone", 25, 1, 7)])), [], "combined prednisone strengths only");
+    ok(E.validate(perDay(products, [st("combine:citalopram", 25, 1, 7)])).length > 0, "citalopram alone can't make 25 mg");
+    const switchToLiquid = preset("prednisone", "pr").concat(preset("prednisolone-liquid", "pl"));
+    expectEq(E.validate(perDay(switchToLiquid, [st("pr1", 5, 1, 28), st("pl0", 2.5, 1, 28)])), [], "prednisone then prednisolone liquid is one medicine");
+    expectEq(E.validate(perDay(products.concat([tab(5, 2, "x")]), [st("ci0", 20, 1, 7), st("x", 5, 1, 7)])), [], "a product with no medicine set isn't checked");
+  });
+  test("Audit 2: the first step is the current dose exactly, or the generator refuses", () => {
+    ok(/62\.5 mg, the current dose, can't be given exactly/.test(G.ssri({ products: preset("sertraline", "s"), drug: "sertraline", start: 62.5, linearStep: 25, linearEvery: 28, tailEvery: 28, combine: true }).error), "sertraline 62.5 mg");
+    ok(/50 mg, the current dose, can't be given exactly/.test(G.percentage({ products: preset("venlafaxine", "v"), start: 50, percent: 10, every: 28, stopBelow: 5, allowOther: true, combine: true }).error), "venlafaxine 50 mg");
+    expectEq(doses(G.ssri({ products: preset("citalopram", "c"), drug: "citalopram", start: 15, linearStep: 10, linearEvery: 28, tailEvery: 28 }))[0], 10, "below the table minimum an SSRI taper starts at the next table dose down");
+  });
+  test("Audit: a fixed-amount taper ends on the last dose asked for", () => {
+    const r = G.linear({ products: preset("prednisone", "p"), start: 40, step: 10, every: 7, end: 5, combine: true });
+    expectEq(doses(r), [40, 30, 20, 10, 5]);
+    ok(r.notes.some(n => /last step is 5 mg/.test(n)), "said so");
+  });
+  test("Audit: 60 steps or more is refused, not cut short", () => {
+    const r = G.percentage({ products: [liq(1, 0.05)], start: 100, percent: 5, every: 7, stopBelow: 0.05 });
+    expectEq(r.steps, []);
+    ok(/60 steps or more/.test(r.error), r.error);
+  });
+  test("Audit: a quarter of a 0.5 mg tablet is 0.125 mg", () => {
+    expectEq(E.scheduleDosage(0.125, { type: "tablet", strength: 0.5, split: 4 }), "0.125 mg (¼ × 0.5 mg tablet)");
+    expectEq(E.formatMg(0.125), "0.125 mg");
+  });
+  test("Audit: chapter 46 intervals under 2 weeks must be accepted", () => {
+    const r = G.ssri({ products: preset("citalopram", "c"), drug: "citalopram", start: 40, linearStep: 10, linearEvery: 1, tailEvery: 1 });
+    expectEq(r.cautions.length, 2);
+    ok(/shorter than chapter 46 advises/.test(r.cautions[0]) && /2 to 4 weeks/.test(r.cautions[1]), r.cautions.join(" | "));
+    expectEq(G.ssri({ products: preset("citalopram", "c"), drug: "citalopram", start: 40, linearStep: 10, linearEvery: 28, tailEvery: 28 }).cautions, []);
+  });
+  test("Audit: a taper over 2 years is flagged; the clinical note names the medicine and carries accepted cautions", () => {
+    const plan = perDay(preset("prednisone", "p"), [st("p0", 20, 1, 400), st("p1", 10, 1, 400)]);
+    ok(E.warnings(plan).some(w => /800 days \(over 2 years\)/.test(w)), "long taper warned");
+    const note = E.clinicalNote(plan, new Date(2027, 0, 1), { extraNotes: ["Accepted when the taper was built: X"] });
+    ok(/^Prednisone taper:/.test(note), "medicine named from the products");
+    ok(/- Accepted when the taper was built: X/.test(note), "accepted caution in the note");
   });
 
   // ---- Dates ----

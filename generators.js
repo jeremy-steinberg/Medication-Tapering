@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v2.0: taper generators (pure functions, no DOM).
+// Medication Tapering Calculator v2.1: taper generators (pure functions, no DOM).
 // Each generator suggests once-a-day steps from the products entered; the page puts them in the
 // taper table, where everything stays editable and is checked again like any hand-made step.
 //
@@ -11,8 +11,11 @@
 //   steroid(opts)     prednisone or prednisolone after long-term use: ESE/Endocrine Society 2024
 //                     guideline on glucocorticoid-induced adrenal insufficiency, Table 4
 //
-// Each returns { steps: [{ productId, dose, frequency: 1, duration }], notes: [...], needOther,
-// error }. Every generator takes o.combine (v2.0): with two or more tablet or capsule strengths, a
+// Each returns { steps: [{ productId, dose, frequency: 1, duration }], notes: [...], cautions,
+// needOther, error }. cautions (v2.1) are what the prescriber must look at and accept before the
+// steps are used (cuts larger than asked for, intervals shorter than the method's advice). Every
+// generator starts on exactly the current dose or refuses (v2.1), and refuses a taper of more than
+// 60 steps rather than cut it short. Every generator takes o.combine (v2.0): with two or more tablet or capsule strengths, a
 // dose may then use several of them together (productId "combine", the engine's combineDose):
 // prednisone 9 mg is 5 mg + 4 × 1 mg, not 9 × 1 mg. linear and percentage also take o.times (e.g. ["morning", "night"]): the doses are then
 // daily totals split across those times, and each step gains pairs: [{ dose, time }] (see divide). needOther lists step indexes that no product entered can give; the page then adds an
@@ -224,9 +227,25 @@
       const perWeek = (a.dose - result.steps[i].dose) * 7 / Math.max(7, a.duration);
       if (perWeek > o.maxPerWeek + EPS) over.push(i + 1);
     }
-    if (over.length) result.notes.push(`Step${over.length > 1 ? "s" : ""} ${over.join(", ")} cut${over.length > 1 ? "" : "s"} more than ${fmt(o.maxPerWeek)} mg a week, the largest reduction set. Use a smaller percentage or more days at each dose, or accept it.`);
+    if (over.length) (result.cautions = result.cautions || []).push(`Step${over.length > 1 ? "s" : ""} ${over.join(", ")} cut${over.length > 1 ? "" : "s"} more than ${fmt(o.maxPerWeek)} mg a week, the largest reduction set. Use a smaller percentage or more days at each dose, or accept it.`);
     return result;
   }
+
+  // ---- Safety checks shared by every generator (v2.1) ----
+  // The first step is the current dose, exactly (except an SSRI taper that starts below the
+  // table's minimum dose, which starts at the next table dose down); at most MAX_STEPS steps.
+  function finish(r, o, startsBelow) {
+    r.cautions = r.cautions || [];
+    if (r.error) return r;
+    if (r.steps.length >= MAX_STEPS) return { ...r, steps: [], error: `This needs ${MAX_STEPS} steps or more, which is too long to plan in one go. Use a larger reduction, more days at each dose, or a higher dose to stop at.` };
+    const first = r.steps[0];
+    if (first && !startsBelow && Math.abs(first.dose - o.start) > EPS) {
+      return { ...r, steps: [], error: `${fmt(o.start)} mg, the current dose, can't be given exactly with these products (the nearest is ${fmt(first.dose)} mg). Check the current dose, or add a product that gives it (another strength, halves or a liquid).` };
+    }
+    return r;
+  }
+  // A compounded dose: 2 significant figures below 100 mg (at least 0.1 mg), the nearest 5 mg above.
+  const roundOther = x => r6(x >= 100 ? Math.round(x / 5) * 5 : Math.max(0.1, Number(x.toPrecision(2))));
 
   function checkCommon(o, needed) {
     for (const [k, label] of needed) {
@@ -240,7 +259,7 @@
   // o: { products, start, step, every (days), end (lowest dose given before stopping),
   //      times? (doses split across these times of day), maxPerWeek? (note larger weekly cuts) }
   function linear(o) {
-    return weeklyLimit(divide(linearDaily(o), o), o);
+    return finish(weeklyLimit(divide(linearDaily(o), o), o), o);
   }
   function linearDaily(o) {
     const lim = limOf(o);
@@ -263,7 +282,15 @@
       prev = pick.dose;
       target = r6(Math.min(target, prev) - o.step); // carry on from the dose given if it was rounded down
     }
-    if (steps.length >= MAX_STEPS) notes.push(`Stopped at ${MAX_STEPS} steps.`);
+    // End on the last dose asked for (v2.1): 40 mg less 10 mg at a time to 5 mg is 40, 30, 20,
+    // 10, then 5 mg, not a silent stop at 10 mg.
+    if (steps.length && steps.length < MAX_STEPS && prev > o.end + EPS) {
+      const last = exact(o.end, o.products, lim);
+      if (last) {
+        steps.push({ productId: last.productId, dose: last.dose, frequency: 1, duration: o.every });
+        notes.push(`The last step is ${fmt(o.end)} mg, the last dose asked for: a smaller cut than ${fmt(o.step)} mg.`);
+      } else notes.push(`${fmt(o.end)} mg, the last dose asked for, can't be given with these products, so the taper ends at ${fmt(prev)} mg.`);
+    }
     return { steps, notes, needOther: [], error: steps.length ? null : "No step could be made with these products." };
   }
 
@@ -274,7 +301,7 @@
   //      compounded product, rounded to 2 significant figures, at least 0.1 mg),
   //      times?, maxPerWeek? (as for linear) }
   function percentage(o) {
-    return weeklyLimit(divide(percentageDaily(o), o), o);
+    return finish(weeklyLimit(divide(percentageDaily(o), o), o), o);
   }
   function percentageDaily(o) {
     const lim = limOf(o);
@@ -283,15 +310,21 @@
     if (o.percent >= 100) return { steps: [], notes: [], needOther: [], error: "The percentage must be less than 100." };
     const steps = [];
     const notes = [];
+    const cautions = [];
     const needOther = [];
+    // The largest cut accepted from the products: 1.5 times the percentage asked for (v2.1).
+    const maxCut = o.percent * 1.5;
+    const cutOf = (from, to) => 100 * (from - to) / from;
     let prev = firstPrev(o.start);
     const push = (target) => {
       let pick = (target < prev - EPS && exact(target, o.products, lim)) || nearestBelow(target, prev, o.products, lim);
       if (o.allowOther && steps.length) {
-        // Below the smallest dose any product can give, a compounded product takes over.
-        const own = r6(Math.max(0.1, Number(target.toPrecision(2))));
+        // A compounded product takes over below the smallest dose any product can give, and
+        // wherever the products would cut more than maxCut (v2.1: 150 mg venlafaxine less 10% is
+        // 135 mg compounded, not 112.5 mg).
+        const own = roundOther(target);
         const smallest = Math.min(...usable(o.products).map(unitOf));
-        const far = !pick || target < smallest - EPS;
+        const far = !pick || target < smallest - EPS || cutOf(prev, pick.dose) > maxCut + EPS;
         if (far && own < prev - EPS) {
           needOther.push(steps.length);
           steps.push({ productId: null, dose: own, frequency: 1, duration: o.every });
@@ -319,12 +352,11 @@
       const before = prev;
       if (!push(target)) { notes.push(`No dose below ${fmt(before)} mg can be given with these products, so the taper stops there. Add a smaller tablet or a liquid to go further.`); break; }
       if (prev < o.stopBelow - EPS) { steps.pop(); prev = before; break; } // the nearest dose that can be given is already below it
-      const cut = 100 * (before - prev) / before;
-      if (cut > o.percent * 1.5 + EPS && cut > 15) notes.push(`${fmt(before)} → ${fmt(prev)} mg is a ${Math.round(cut)}% cut, larger than ${fmt(o.percent)}%, because the products can't give anything closer.`);
+      const cut = cutOf(before, prev);
+      if (cut > maxCut + EPS) cautions.push(`Step ${steps.length}: ${fmt(before)} → ${fmt(prev)} mg is a ${Math.round(cut)}% cut, more than the ${fmt(o.percent)}% asked for, because the products can't give anything closer${o.allowOther ? "" : " (tick the compounded product to use one instead)"}.`);
     }
-    if (steps.length >= MAX_STEPS) notes.push(`Stopped at ${MAX_STEPS} steps: use a larger percentage, or a higher dose to stop below.`);
-    if (needOther.length) notes.push(`The products entered can't give ${needOther.length === 1 ? "one dose" : `${needOther.length} doses`} (rounded to 2 significant figures). An "Other" product (a liquid or compounded product arranged with a pharmacy) is used for ${needOther.length === 1 ? "it" : "them"}.`);
-    return { steps, notes, needOther, error: null };
+    if (needOther.length) notes.push(`The products entered can't give ${needOther.length === 1 ? "one dose" : `${needOther.length} doses`} (rounded to 2 significant figures, or to 5 mg from 100 mg). An "Other" product (a liquid or compounded product arranged with a pharmacy) is used for ${needOther.length === 1 ? "it" : "them"}: describe it (form, strength, how often, and for a modified-release medicine whether it is modified-release) before printing.`);
+    return { steps, notes, cautions, needOther, error: null };
   }
 
   // ---- Chapter 46 SSRI taper ----
@@ -333,6 +365,9 @@
   // the mg given can differ a little from the table; the step's dose is the mg actually given.
   function ssri(o) {
     const t = TABLE_46_1[o.drug];
+    return finish(ssriSteps(o, t), o, t && o.start < t.min - EPS);
+  }
+  function ssriSteps(o, t) {
     if (!t) return { steps: [], notes: [], needOther: [], error: "Choose a medicine." };
     const err = checkCommon(o, [["start", "current daily dose"], ["linearEvery", "days between linear reductions"], ["tailEvery", "days at each tapering dose"]]);
     if (err && !/product/.test(err)) return { steps: [], notes: [], needOther: [], error: err };
@@ -401,7 +436,11 @@
     if (needOther.length) notes.push(`The products entered can't give ${needOther.length === 1 ? "one dose" : `${needOther.length} doses`} in the tail. An "Other" product (a liquid or compounded product arranged with a pharmacy) has been added for ${needOther.length === 1 ? "it" : "them"}; or add a liquid product and build again.`);
     // Fix the indexes after removing duplicates.
     const fixed = steps.map((s, i) => (s.productId === null ? i : -1)).filter(i => i >= 0);
-    return { steps, notes, needOther: fixed, error: null };
+    // Chapter 46: at least 2 weeks at each tapering dose (v2.1: a shorter interval needs accepting).
+    const cautions = [];
+    if (o.tailEvery < 14) cautions.push(`${o.tailEvery} ${o.tailEvery === 1 ? "day" : "days"} at each tapering dose is shorter than chapter 46 advises (at least 2 weeks a step, about 4 on average).`);
+    if (o.start > t.min + EPS && o.linearEvery < 14) cautions.push(`${o.linearEvery} ${o.linearEvery === 1 ? "day" : "days"} between linear reductions is shorter than the 2 to 4 weeks that suits most people (chapter 46).`);
+    return { steps, notes, cautions, needOther: fixed, error: null };
   }
 
   // ---- Prednisone or prednisolone after long-term use ----
@@ -426,6 +465,9 @@
   // o: { products, start, stepAbove40 (5-10), every10to20 (7-28 days), every5to10 (7-28 days),
   //      below5: "continue" (1 mg every 4 weeks to stop) or "hold" (stay on 5 mg and assess) }
   function steroid(o) {
+    return finish(steroidSteps(o), o);
+  }
+  function steroidSteps(o) {
     const err = checkCommon(o, [["start", "current daily dose"], ["stepAbove40", "reduction above 40 mg"], ["every10to20", "days at each dose from 20 to 10 mg"], ["every5to10", "days at each dose from 10 to 5 mg"]]);
     if (err) return { steps: [], notes: [], needOther: [], error: err };
     const bandOf = d => STEROID_BANDS.find(b => d > b.above + EPS) || STEROID_BANDS[STEROID_BANDS.length - 1];

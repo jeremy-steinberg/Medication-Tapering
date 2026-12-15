@@ -50,6 +50,11 @@
   function type(el, value) { el.value = String(value); el.dispatchEvent(new W.Event("input", { bubbles: true })); }
   function choose(el, value) { el.value = String(value); el.dispatchEvent(new W.Event("change", { bubbles: true })); }
   const products = () => $$("#productList > .tc-product");
+  // Applies the previewed steps, accepting any cautions first (v2.1).
+  function applyBuilt() {
+    if (!$("#genCautions").hidden) { $("#genAccept").checked = true; $("#genAccept").dispatchEvent(new W.Event("change", { bubbles: true })); }
+    $("#genApplyButton").click();
+  }
   const steps = () => $$("#stepList > .taperStep");
   // Fills product n (1-based), adding it if needed.
   function product(n, fields) {
@@ -274,7 +279,7 @@
     ok(/take 10 mg a day/.test(h.textContent) && /call 111/.test(h.textContent), "sick-day advice");
     const ticks = Array.from(h.querySelectorAll(".tc-h-ticktable tbody tr")).map(tr => tr.cells[0].textContent);
     eq(ticks, ["27-02-2027", "28-02-2027", "01-03-2027", "02-03-2027", "03-03-2027"], "one line a day across the month end");
-    ok(/v2\.0 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
+    ok(/v2\.1 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
   });
 
   await test("Clinical note: copied, shown, and includes dates, sig, dispense and steps", async () => {
@@ -310,6 +315,7 @@
     eq($$("#stepList .tc-remove-step").map(b => b.getAttribute("aria-label")), ["Remove step 1", "Remove step 2"], "step buttons");
     eq($$("#productList .tc-remove-product").map(b => b.getAttribute("aria-label")), ["Remove product 1", "Remove product 2"], "product buttons");
     $("#startDatePicker").value = "2027-01-04";
+    $("#medicationName").value = "Prednisone";
     click("#copyNoteButton");
     await new W.Promise(r => W.setTimeout(r, 0));
     ok(!$("#noteBox").hidden, "note shown");
@@ -357,7 +363,7 @@
     choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
     click("#addTaperStepButton");
     const names = Array.from(steps()[0].querySelector(".tc-product-select").options).map(o => o.text);
-    eq(names, ["Product 1: 20 mg tablet, Prednisone", "Product 2: 5 mg tablet, Prednisone", "Product 3: 2.5 mg tablet, Prednisone", "Product 4: 1 mg tablet, Prednisone", "Combined strengths: fewest tablets or capsules"], "names (and the combined option, v2.0)");
+    eq(names, ["Product 1: 20 mg tablet, Prednisone", "Product 2: 5 mg tablet, Prednisone", "Product 3: 2.5 mg tablet, Prednisone", "Product 4: 1 mg tablet, Prednisone", "Combined strengths: Prednisone, fewest tablets or capsules"], "names (and the combined option, v2.0; one medicine, v2.1)");
   });
 
   await test("Build a taper: SSRI preset fills the medicine; preview then replace the steps", () => {
@@ -369,7 +375,7 @@
     ok(!$("#genPreview").hidden, "preview shown");
     eq($$("#genPreview tbody tr").length, 10, "ten steps");
     ok(/Table 46-1/.test($("#genNotes").textContent), "notes cite the table");
-    click("#genApplyButton");
+    applyBuilt();
     eq(steps().length, 10, "steps replaced");
     eq(products().length, 2, "an 'other' product was added for the small doses");
     eq(products()[1].querySelector(".tc-type").value, "other", "other type");
@@ -390,7 +396,7 @@
     ok(!$("#genPreview").hidden, "preview shown");
     type($("#genPercent"), 20);
     ok($("#genPreview").hidden, "stale preview hidden");
-    click("#genPreviewButton"); click("#genApplyButton");
+    click("#genPreviewButton"); applyBuilt();
     ok($("#formMessages").hidden, "no problems");
     eq(steps()[0].querySelector(":scope > .tc-perday .tc-dose").value, "20", "first dose");
   });
@@ -399,10 +405,10 @@
     choose($("#presetSelect"), "venlafaxine"); click("#addPresetButton");
     eq($("#genMethod").value, "percentage", "method switched");
     type($("#genStart"), 150); type($("#genEvery"), 28); type($("#genStopBelow"), 5);
-    click("#genPreviewButton"); click("#genApplyButton");
+    click("#genPreviewButton"); applyBuilt();
     ok($("#formMessages").hidden, "no problems");
     eq(products().length, 4, "three capsule strengths and an 'other' product");
-    ok(/^Take 1 × 150 mg capsule \(150 mg\) once a day for 28 days, then 1 × 150 mg capsule \+ 1 × 37\.5 mg capsule \(187\.5 mg\)|^Take 1 × 150 mg capsule \(150 mg\) once a day for 28 days, then 1 × 75 mg capsule \+ 1 × 37\.5 mg capsule \(112\.5 mg\)/.test(out().sig), "sig starts at 150 mg, then combines strengths: " + out().sig.slice(0, 160));
+    ok(/^Take 1 × 150 mg capsule \(150 mg\) once a day for 28 days, then 135 mg \(as labelled, Liquid or compounded product from a pharmacy\) once a day for 28 days, then 120 mg .* then 1 × 75 mg capsule \+ 1 × 37\.5 mg capsule \(112\.5 mg\)/.test(out().sig), "v2.1: 10% cuts, compounded where the capsules would cut more than 15%: " + out().sig.slice(0, 260));
   });
 
   await test("Gabapentin preset (v1.9): three times a day, applied in the set-times style", () => {
@@ -413,7 +419,7 @@
     ok(/bpac/.test($("#guideGabapentinoid").textContent) && /300 mg/.test($("#guideGabapentinoid").textContent), "guidance names bpac and the weekly limit");
     type($("#genStart"), 900); click("#genPreviewButton");
     ok(/morning 1 × 300 mg capsule/.test($("#genPreview tbody tr").textContent), "preview shows the split: " + $("#genPreview tbody tr").textContent);
-    click("#genApplyButton");
+    applyBuilt();
     ok($("#formMessages").hidden, "no problems");
     eq($("#dosingStyle").value, "times", "set-times style");
     eq(steps()[0].querySelectorAll(".doseTimePair").length, 3, "three doses on day 1");
@@ -426,14 +432,78 @@
     ok($("#genCombine").checked, "ticked by default");
     type($("#genStart"), 10); click("#genPreviewButton");
     ok(/Combined: 1 × 5 mg tablet \+ 4 × 1 mg tablets/.test($("#genPreview tbody").textContent), "preview: " + $$("#genPreview tbody tr")[1].textContent);
-    click("#genApplyButton");
-    eq(steps()[1].querySelector(".tc-product-select").value, "combine", "step uses combined strengths");
+    applyBuilt();
+    eq(steps()[1].querySelector(".tc-product-select").value, "combine:prednisone", "step uses combined prednisone strengths");
     ok(/then 1 × 5 mg tablet \+ 4 × 1 mg tablets \(9 mg\)/.test(out().sig), "sig");
     ok(/5 mg tablets/.test(out().total) && /1 mg tablets/.test(out().total), "quantities per strength: " + out().total);
     $("#genCombine").checked = false; $("#genCombine").dispatchEvent(new W.Event("change", { bubbles: true }));
-    click("#genPreviewButton"); click("#genApplyButton");
+    click("#genPreviewButton"); applyBuilt();
     ok(steps().every(s => s.querySelector(".tc-product-select").value !== "combine"), "no combined steps when unticked");
     ok(/then 9 × 1 mg tablets \(9 mg\)/.test(out().sig), "9 mg from one strength: " + out().sig.slice(0, 200));
+  });
+
+  await test("Audit 1 (v2.1): prednisone and citalopram presets: the citalopram taper uses only citalopram", () => {
+    choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
+    choose($("#presetSelect"), "citalopram"); click("#addPresetButton");
+    ok(!$("#genMedicine").closest(".input-group").hidden, "medicine choice shown");
+    eq($("#genMedicine").value, "citalopram", "the last preset's medicine chosen");
+    type($("#genStart"), 20); click("#genPreviewButton");
+    ok(/Only the Citalopram products are used/.test($("#genNotes").textContent), "said so");
+    applyBuilt();
+    ok($("#formMessages").hidden, "valid: " + $("#formMessages").textContent);
+    const ids = products().filter(p => /Prednisone/.test(p.querySelector(".tc-product-name").textContent)).map(p => p.dataset.id);
+    ok(steps().every(s => !ids.includes(s.querySelector(".tc-product-select").value) && s.querySelector(".tc-product-select").value !== "combine:prednisone"), "no step uses prednisone");
+    ok(!/Prednisone/.test(out().sig + out().total), "sig and quantities: " + out().total);
+    choose($("#genMedicine"), "prednisone"); choose($("#genMethod"), "ssri"); click("#genPreviewButton");
+    ok(/The products are Prednisone, but the SSRI taper is set to Citalopram/.test($("#genMessages").textContent), "method and medicine must match");
+    // A step switched by hand to a prednisone product is refused.
+    choose(steps()[0].querySelector(".tc-product-select"), ids[0]); click("#calculateButton");
+    ok(/more than one medicine/.test($("#formMessages").textContent), "mixing refused");
+  });
+
+  await test("Audit (v2.1): results clear when a dose changes; cautions must be accepted; warnings survive printing", () => {
+    choose($("#presetSelect"), "venlafaxine"); click("#addPresetButton");
+    type($("#genStart"), 150); type($("#genEvery"), 28); type($("#genStopBelow"), 37.5);
+    $("#genAllowOther").checked = false;
+    click("#genPreviewButton");
+    ok(!$("#genCautions").hidden && $("#genApplyButton").disabled, "cautions shown, apply disabled");
+    click("#genApplyButton");
+    eq(steps().length, 0, "nothing applied before accepting");
+    applyBuilt();
+    eq(steps().length, 4, "applied once accepted");
+    ok(/Accepted when the taper was built: Step 2: 150 → 112\.5 mg is a 25% cut/.test($("#formWarnings").textContent), "accepted cautions stay with the plan");
+    ok(out().sig.length > 0, "results shown");
+    type(steps()[1].querySelector(".tc-dose"), 100);
+    eq(out().sig, "", "results cleared after a dose change");
+    ok($("#formWarnings").hidden, "warnings cleared too");
+    type(steps()[1].querySelector(".tc-dose"), 75); // now 150, 75, 75: no warning; make step 3 a rise
+    type(steps()[2].querySelector(".tc-dose"), 112.5);
+    $("#startDatePicker").value = "2027-01-04";
+    click("#printHandoutButton");
+    ok(out().sig.length > 0 && /higher than step 2/.test($("#formWarnings").textContent), "printing works the results and warnings out again");
+    ok(!/Accepted when/.test($("#formWarnings").textContent), "accepted cautions went when the steps were changed by hand");
+    eq(W.__printed, 1, "printed");
+    ok(/Venlafaxine/.test($("#handout thead th.tc-h-name").textContent), "medicine name in the table header, repeated on every page");
+    ok(/This schedule is a guide\. If withdrawal symptoms occur/.test($("#handout").textContent), "withdrawal advice line");
+  });
+
+  await test("Audit 4 (v2.1): no handout without a medicine name that matches; compounded product must be described", () => {
+    choose($("#presetSelect"), "venlafaxine"); click("#addPresetButton");
+    type($("#genStart"), 150); type($("#genEvery"), 28); type($("#genStopBelow"), 5);
+    click("#genPreviewButton"); applyBuilt();
+    $("#startDatePicker").value = "2027-01-04";
+    eq($("#medicationName").value, "Venlafaxine", "name filled from the preset");
+    $("#medicationName").value = "Prednisone";
+    click("#printHandoutButton");
+    ok(/doesn't match the products \(Venlafaxine\)/.test($("#pdfMessages").textContent), "mismatch refused");
+    ok(/compounded product added by "Build a taper"/.test($("#pdfMessages").textContent), "compounded product must be described");
+    eq(W.__printed, 0, "not printed");
+    $("#medicationName").value = "";
+    const other = products().find(p => p.querySelector(".tc-type").value === "other");
+    type(other.querySelector(".tc-label"), "Venlafaxine 15 mg/mL oral liquid (immediate release), twice a day");
+    click("#printHandoutButton");
+    eq(W.__printed, 1, "printed once described; the empty name was filled from the products");
+    eq($("#medicationName").value, "Venlafaxine", "name filled");
   });
 
   await test("Pregabalin then venlafaxine: the second preset resets the builder", () => {
@@ -447,7 +517,7 @@
     choose($("#presetSelect"), "nortriptyline"); click("#addPresetButton");
     eq([$("#genTimes").value, $("#genPercent").value], ["night", "25"], "at night, 25%");
     ok($("#guideAntidepressant").open && /nortriptyline/i.test($("#guideAntidepressant").textContent), "TCA guidance");
-    type($("#genStart"), 50); click("#genPreviewButton"); click("#genApplyButton");
+    type($("#genStart"), 50); click("#genPreviewButton"); applyBuilt();
     ok($("#formMessages").hidden, "no problems");
     ok(/^Take 2 × 25 mg tablets \(50 mg\) at night for 14 days/.test(out().sig), "sig: " + out().sig.slice(0, 80));
   });
@@ -459,7 +529,7 @@
     ok($("#guidance").open && $("#guideSteroid").open && !$("#guideAntidepressant").open, "steroid guidance opened");
     $("#builder").open = true;
     ok($("#genBelow5").offsetParent !== null && $("#genStep").offsetParent === null && $("#genDrug").offsetParent === null, "steroid fields only");
-    type($("#genStart"), 40); click("#genPreviewButton"); click("#genApplyButton");
+    type($("#genStart"), 40); click("#genPreviewButton"); applyBuilt();
     ok($("#formMessages").hidden, "no problems");
     eq(steps().length, 18, "40 mg to 1 mg");
     eq(out().duration, String(4 * 7 + 9 * 14 + 5 * 28), "duration");
@@ -499,8 +569,8 @@
     const d = new Date();
     const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     eq($("#startDatePicker").value, iso, "start date");
-    ok(/\(v2\.0\)/.test(D.title), "title version");
-    ok(/v2\.0, revised/.test($("#calc_source").textContent), "footer version");
+    ok(/\(v2\.1\)/.test(D.title), "title version");
+    ok(/v2\.1, revised/.test($("#calc_source").textContent), "footer version");
   });
 
   const failed = results.filter(r => !r.ok);

@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v2.0: calculation engine.
+// Medication Tapering Calculator v2.1: calculation engine.
 // Pure functions only: no DOM, no network, no storage. app.js reads the form, calls these and
 // shows the results; tests/test.html checks them directly.
 //
@@ -11,9 +11,12 @@
 //                    "liquid"  concentration mg/mL, measure mL (smallest step a syringe gives, e.g. 0.1)
 //                    "other"   compounded or anything else: given in mg "as labelled", not checked
 //               label is optional free text (e.g. "Prednisone 5 mg"); otherwise one is made up
+//               medicine (v2.1, optional) is the active ingredient, set by the presets: the steps of
+//               one plan may use only one medicine (prednisone and prednisolone count as one)
 //   steps     [{ productId, duration, dose, frequency, pairs: [{ dose, time }] }]
 //               productId COMBINE ("combine", v2.0) makes each dose from all the tablets and
-//               capsules in the list together, with the fewest pieces (combineDose): 9 mg is
+//               capsules in the list together ("combine:<medicine>", v2.1: only that medicine's,
+//               and those with no medicine set), with the fewest pieces (combineDose): 9 mg is
 //               1 × 5 mg + 4 × 1 mg tablets; 1700 mg is 4 × 400 mg + 1 × 100 mg capsules.
 //               dose is mg per administration, duration days; time = morning | midday | evening | night
 //               perDay uses dose and frequency; times uses pairs. Both may be present (the page keeps
@@ -33,14 +36,16 @@
   const EPS = 1e-6;
   const COMBINE = "combine";
   const MAX_PIECES = 20; // a combined dose of more pieces than this is refused
+  const LONG_DAYS = 730; // a taper longer than this gets a warning (v2.1)
 
   // ---- Formatting ----
 
   const r6 = x => Math.round(x * 1e6) / 1e6; // drop floating-point noise (0.33999999999999997)
 
-  // Up to 2 decimals without trailing zeros (1.5, 0.33, 2).
+  // Up to 3 decimals without trailing zeros (1.5, 0.125, 2): a quarter of a 0.5 mg tablet is
+  // 0.125 mg, not 0.13 mg (v2.1).
   function formatNumber(x) {
-    return parseFloat(x.toFixed(2)).toString();
+    return parseFloat(x.toFixed(3)).toString();
   }
   // mL to 3 decimals so 0.05 mL steps print exactly.
   function formatMl(x) {
@@ -142,20 +147,44 @@
     return solids.map((x, i) => ({ product: x.p, count: r6(best.counts[i] / x.split) })).filter(x => x.count > EPS);
   }
 
-  // The step's product: a real one, or for COMBINE a stand-in that lists the solid products.
-  function combinedProduct(products) {
-    return { id: COMBINE, type: "combined", parts: products.filter(isSolid) };
+  // ---- Medicines (v2.1) ----
+  // The key of a product's medicine: "" when not set. Prednisone and prednisolone are dosed the
+  // same (ESE/ES 2024), so a prednisolone liquid may finish a prednisone taper.
+  const ALIASES = { prednisolone: "prednisone" };
+  function medicineKey(p) {
+    const k = ((p && p.medicine) || "").trim().toLowerCase();
+    return ALIASES[k] || k;
+  }
+  const isCombine = id => typeof id === "string" && (id === COMBINE || id.startsWith(`${COMBINE}:`));
+  const combineKey = id => (id.startsWith(`${COMBINE}:`) ? id.slice(COMBINE.length + 1) : "");
+
+  // The step's product: a real one, or for COMBINE a stand-in that lists the solid products (of
+  // one medicine for "combine:<medicine>", with any that have no medicine set).
+  function combinedProduct(products, key) {
+    const k = key || "";
+    return { id: k ? `${COMBINE}:${k}` : COMBINE, type: "combined", medicineKey: k, parts: products.filter(p => isSolid(p) && (!k || medicineKey(p) === k || !medicineKey(p))) };
   }
   function stepProduct(plan, id) {
-    if (id === COMBINE) return combinedProduct(plan.products);
+    if (isCombine(id)) return combinedProduct(plan.products, combineKey(id));
     return plan.products[productIndex(plan, id)];
+  }
+  // The medicines the steps use, by name as entered ("Prednisone"), one per key.
+  function medicinesUsed(plan) {
+    const out = new Map();
+    for (const id of usedIds(plan)) {
+      const p = plan.products[productIndex(plan, id)];
+      const k = medicineKey(p);
+      if (k && !out.has(k)) out.set(k, p.medicine.trim());
+    }
+    return out;
   }
   // Products actually used by the steps (a combined step uses every solid product it takes from).
   function usedIds(plan) {
     const ids = new Set();
     for (const st of plan.steps) {
-      if (st.productId !== COMBINE) { ids.add(st.productId); continue; }
-      for (const d of doses(plan.style, st)) for (const x of combineDose(d.dose, plan.products) || []) ids.add(x.product.id);
+      if (!isCombine(st.productId)) { ids.add(st.productId); continue; }
+      const c = combinedProduct(plan.products, combineKey(st.productId));
+      for (const d of doses(plan.style, st)) for (const x of (isNum(d.dose) && combineDose(d.dose, c.parts)) || []) ids.add(x.product.id);
     }
     return ids;
   }
@@ -254,9 +283,11 @@
     steps.forEach((s, i) => {
       const n = `Step ${i + 1}`;
       let stepOk = true;
-      const combined = s.productId === COMBINE;
+      const combined = isCombine(s.productId);
       const pi = combined ? -2 : productIndex(plan, s.productId);
-      if (combined && !products.some(isSolid)) { add(i, null, "product", `${n}: combined strengths need at least one tablet or capsule product.`); stepOk = false; }
+      const parts = combined ? combinedProduct(products, combineKey(s.productId)).parts : [];
+      if (combined && !parts.length) { add(i, null, "product", `${n}: combined strengths need at least one tablet or capsule product${combineKey(s.productId) ? " of that medicine" : ""}.`); stepOk = false; }
+      else if (combined && new Set(parts.map(medicineKey).filter(Boolean)).size > 1) { add(i, null, "product", `${n}: combined strengths would mix medicines (${[...new Set(parts.map(p => (p.medicine || "").trim()).filter(Boolean))].join(" and ")}). Choose the combined strengths of one medicine.`); stepOk = false; }
       else if (pi === -1) { add(i, null, "product", `${n}: choose a product.`); stepOk = false; }
       const need = (field, label, ok, rule) => {
         if (!isNum(s[field])) { add(i, null, field, `${n}: enter the ${label}.`); stepOk = false; }
@@ -283,7 +314,7 @@
 
       // Only check what can be given once the numbers and the product are sound.
       if (!stepOk || badProduct.has(pi)) return;
-      if (combined && products.some((p, k) => (p.type === "tablet" || p.type === "capsule") && badProduct.has(k))) return;
+      if (combined && products.some((p, k) => parts.includes(p) && badProduct.has(k))) return;
       const product = stepProduct(plan, s.productId);
       if (style === "times") {
         (s.pairs || []).forEach((p, j) => {
@@ -295,6 +326,11 @@
         if (u) add(i, null, "dose", deliveryMessage(n, s.dose, product, u));
       }
     });
+    // One medicine per taper (v2.1): never a prednisone tablet in a citalopram taper.
+    if (!problems.length) {
+      const meds = medicinesUsed(plan);
+      if (meds.size > 1) add(null, null, "products", `The steps use more than one medicine (${[...meds.values()].join(" and ")}). A taper is for one medicine: change the product of the steps that use the wrong one, or remove those products.`);
+    }
     return problems;
   }
 
@@ -323,6 +359,8 @@
       }
       prev = daily;
     });
+    const days = plan.steps.reduce((sum, s) => sum + s.duration, 0);
+    if (days > LONG_DAYS) out.push(`The taper lasts ${days} days (over ${Math.round(LONG_DAYS / 365)} years). Check this is intended; a long plan is usually better reviewed and rewritten along the way.`);
     return out;
   }
 
@@ -395,7 +433,7 @@
   function calculate(plan) {
     const { style, products, steps } = plan;
     const used = usedIds(plan);
-    const many = used.size > 1 || steps.some(s => s.productId === COMBINE);
+    const many = used.size > 1 || steps.some(s => isCombine(s.productId));
     const labels = new Set(products.filter(p => used.has(p.id)).map(p => (p.label || "").trim()));
     const withLabel = used.size > 1 && labels.size > 1;
     const sums = new Map(products.map(p => [p.id, { exact: 0, notKept: 0, mg: 0 }]));
@@ -509,18 +547,19 @@
   }
 
   // Text for the clinical record (call validate first). o: { medication (optional) }.
+  // o.extraNotes (v2.1): lines to add to the notes, e.g. what "Build a taper" flagged.
   function clinicalNote(plan, startDate, o) {
     const opts = o || {};
     const r = calculate(plan);
     const ranges = buildRanges(plan, startDate);
-    const name = opts.medication && opts.medication.trim() ? opts.medication.trim() : "Medication";
+    const name = opts.medication && opts.medication.trim() ? opts.medication.trim() : ([...medicinesUsed(plan).values()][0] || "Medication");
     const lines = [];
     lines.push(`${name} taper: ${r.totalDuration} ${r.totalDuration === 1 ? "day" : "days"}, ${ranges[0].from} to ${ranges[ranges.length - 1].to}.`);
     lines.push(`Sig: ${r.sig}.`);
     lines.push(`Dispense: ${r.totalText}.${r.notKeptText ? ` If the rest of a split tablet is thrown away: ${r.notKeptText}.` : ""}`);
     lines.push("Steps:");
     for (const x of ranges) lines.push(`${x.step}. ${x.from} to ${x.to} (${x.days} ${x.days === 1 ? "day" : "days"}), ${formatMg(x.mgPerDay)} a day: ${x.take}`);
-    const warn = warnings(plan);
+    const warn = warnings(plan).concat(opts.extraNotes || []);
     if (warn.length) {
       lines.push("Notes:");
       for (const w of warn) lines.push(`- ${w}`);
@@ -529,7 +568,7 @@
   }
 
   const api = {
-    STYLES, TYPES, SPLITS, TIMES, SMALL_VOLUME_ML, COMBINE, MAX_PIECES, combineDose, combinedProduct,
+    STYLES, TYPES, SPLITS, TIMES, SMALL_VOLUME_ML, COMBINE, MAX_PIECES, LONG_DAYS, combineDose, combinedProduct, medicineKey, medicinesUsed, isCombine,
     formatNumber, formatMg, formatMl, formatPortion, formatDate, parseISODate,
     describeProduct, undeliverable, scheduleDosage, validate, warnings, calculate, buildSchedule, buildRanges, clinicalNote
   };

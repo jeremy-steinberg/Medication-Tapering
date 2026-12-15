@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v2.0: page logic (products, steps, results, handout, clinical note).
+// Medication Tapering Calculator v2.1: page logic (products, steps, results, handout, clinical note).
 // Calculations are in taper-engine.js. Nothing entered leaves the browser.
 (function () {
   "use strict";
@@ -41,7 +41,8 @@
       split: parseInt(el.querySelector(".tc-split").value, 10),
       concentration: num(el.querySelector(".tc-concentration")),
       measure: parseFloat(el.querySelector(".tc-measure").value),
-      label: el.querySelector(".tc-label").value
+      label: el.querySelector(".tc-label").value,
+      medicine: el.dataset.medicine || "" // set by a preset (v2.1); one medicine per taper
     };
   }
 
@@ -80,9 +81,18 @@
       el.querySelector(".tc-remove-product").setAttribute("aria-label", `Remove product ${i + 1}`);
     });
     const options = els.map((el, i) => ({ id: el.dataset.id, text: productName(el, i) }));
-    // Two or more tablet or capsule strengths can be combined in one dose (v2.0).
-    const solids = els.map(readProduct).filter(p => (p.type === "tablet" || p.type === "capsule") && Number.isFinite(p.strength) && p.strength > 0);
-    if (solids.length > 1) options.push({ id: E.COMBINE, text: "Combined strengths: fewest tablets or capsules" });
+    // Two or more tablet or capsule strengths can be combined in one dose (v2.0), within one
+    // medicine (v2.1): "Combined strengths: Prednisone, fewest tablets or capsules".
+    const all = els.map(readProduct);
+    const meds = productMedicines(all);
+    if (!meds.size) {
+      if (E.combinedProduct(all).parts.length > 1) options.push({ id: E.COMBINE, text: "Combined strengths: fewest tablets or capsules" });
+    } else {
+      for (const [key, name] of meds) {
+        if (E.combinedProduct(all, key).parts.length > 1) options.push({ id: `${E.COMBINE}:${key}`, text: `Combined strengths: ${name}, fewest tablets or capsules` });
+      }
+    }
+    refreshMedicineChoice(meds);
     for (const sel of $$(".tc-product-select")) {
       const keep = sel.value;
       sel.textContent = "";
@@ -91,6 +101,39 @@
     }
     $("#taperScheduleDiv").dataset.many = String(els.length > 1);
     showPresetNotes();
+  }
+
+  // ---- Medicines (v2.1) ----
+
+  // The medicines of the products, in list order: Map key -> name ("prednisone" -> "Prednisone").
+  function productMedicines(products) {
+    const m = new Map();
+    for (const p of products) {
+      const k = E.medicineKey(p);
+      if (k && !m.has(k)) m.set(k, p.medicine.trim());
+    }
+    return m;
+  }
+
+  // "Medicine" in the builder: shown when the products are of more than one medicine.
+  function refreshMedicineChoice(meds) {
+    const sel = $("#genMedicine");
+    if (!sel) return;
+    const keep = sel.value;
+    sel.textContent = "";
+    for (const [key, name] of meds) sel.add(new Option(name, key));
+    if ([...meds.keys()].includes(keep)) sel.value = keep;
+    sel.closest(".input-group").hidden = meds.size < 2;
+  }
+
+  // The products "Build a taper" may use: those of the chosen medicine when there is more than
+  // one (never a prednisone tablet in a citalopram taper); all of them otherwise.
+  function builderProducts(products) {
+    const meds = productMedicines(products);
+    if (meds.size < 2) return { key: meds.size ? [...meds.keys()][0] : "", name: meds.size ? [...meds.values()][0] : "", products, left: [] };
+    const key = $("#genMedicine").value;
+    const mine = products.filter(p => E.medicineKey(p) === key);
+    return { key, name: meds.get(key), products: mine, left: products.filter(p => !mine.includes(p)) };
   }
 
   // ---- NZ product presets (products.js) ----
@@ -129,6 +172,7 @@
     const added = preset.products.map(v => {
       const el = addProduct(v);
       el.dataset.preset = preset.id;
+      if (preset.medicine) el.dataset.medicine = preset.medicine;
       return el;
     });
     if (blank) {
@@ -137,6 +181,11 @@
       blank.parentNode.removeChild(blank);
     }
     refreshProducts();
+    if (preset.medicine) {
+      const key = E.medicineKey({ medicine: preset.medicine });
+      if ([...$("#genMedicine").options].some(o => o.value === key)) $("#genMedicine").value = key;
+      if (!$("#medicationName").value.trim()) $("#medicationName").value = preset.medicine;
+    }
     if (G && G.TABLE_46_1[preset.id]) { $("#genMethod").value = "ssri"; showMethod(); $("#genDrug").value = preset.id; showDrug(); }
     else if (preset.builder) setBuilder(preset.builder);
     else if (preset.id === "prednisone" || preset.id === "prednisolone-liquid") { $("#genMethod").value = "steroid"; showMethod(); $("#includeSickDay").checked = true; }
@@ -226,10 +275,13 @@
 
   const G = window.TaperGenerators;
   let built = null; // the last preview: { result, products } or null
+  // Cautions accepted when "Build a taper" filled the steps: shown with the warnings and in the
+  // clinical note until the steps are changed by hand (v2.1).
+  let appliedNotes = [];
 
   const EVIDENCE = {
     ssri: "Aiken, Difficult to Treat Depression (Carlat), chapter 46: linear reductions to the minimum effective dose, where relapse is the main risk, then hyperbolic steps from Table 46-1 (based on serotonin transporter occupancy, after Horowitz and Taylor, Lancet Psychiatry 2019) for withdrawal. One month at the first tapering dose, then at least 2 weeks at each dose; if withdrawal symptoms appear, go back to the last comfortable dose and use smaller steps.",
-    percentage: "Hyperbolic taper: each cut is a percentage of the current dose, so the steps get smaller as the dose falls (Horowitz and Taylor, Lancet Psychiatry 2019; Maudsley Deprescribing Guidelines 2024). For antidepressants, around 10% of the current dose every 2 to 4 weeks is a common starting point, adjusted to how the person feels; for gabapentin and pregabalin, 5 to 10% every 2 to 6 weeks (bpac 2024). \"When taken\" splits each day's total across the day.",
+    percentage: "Proportional taper: each cut is a percentage of the current dose, so the steps get smaller as the dose falls. It is a practical approximation of a hyperbolic taper, not an exact match to receptor occupancy (Horowitz and Taylor, Lancet Psychiatry 2019; Maudsley Deprescribing Guidelines 2024). For antidepressants, around 10% of the current dose every 2 to 4 weeks is a common starting point, adjusted to how the person feels; for gabapentin and pregabalin, 5 to 10% every 2 to 6 weeks (bpac 2024). \"When taken\" splits each day's total across the day.",
     linear: "The same reduction each time. Check the guidance for the medicine about the rate, particularly near the end of the taper.",
     steroid: "ESE/Endocrine Society 2024 guideline on glucocorticoid-induced adrenal insufficiency, Table 4: faster, larger cuts at high doses, slower and smaller as the dose nears the physiological range (4 to 6 mg prednisone), where adrenal insufficiency becomes possible. Taper only once the underlying condition is controlled; after less than 3 to 4 weeks of treatment no taper is needed. Prednisone and prednisolone are dosed the same. See \"Steroids: adrenal insufficiency and sick days\" below."
   };
@@ -243,6 +295,7 @@
 
   function hidePreview() {
     built = null;
+    if ($("#genCautions")) $("#genCautions").hidden = true;
     $("#genPreview").hidden = true;
     $("#genMessages").hidden = true;
     $("#genMessages").textContent = "";
@@ -287,12 +340,18 @@
       showMessages($("#genMessages"), productProblems.map(p => p.message), productProblems);
       return;
     }
-    const o = buildOptions(plan.products);
+    const med = builderProducts(plan.products);
+    const o = buildOptions(med.products);
     const days = [o.every, o.linearEvery, o.tailEvery, o.every10to20, o.every5to10].filter(x => x !== undefined);
     let result;
+    const tableName = o.method === "ssri" && G.TABLE_46_1[o.drug] ? G.TABLE_46_1[o.drug].name : "";
     if (days.some(d => Number.isFinite(d) && (d < 1 || !Number.isInteger(d)))) result = { error: "Enter whole days (1 or more)." };
+    else if (o.method === "ssri" && med.key && med.key !== o.drug) result = { error: `The products are ${med.name}, but the SSRI taper is set to ${tableName}. ${G.TABLE_46_1[med.key] ? `Choose ${med.name} as the medicine.` : `${med.name} is not in Table 46-1: use the proportional taper.`}` };
+    else if (o.method === "steroid" && med.key && med.key !== "prednisone") result = { error: `The steroid taper is for prednisone or prednisolone, and the products are ${med.name}.` };
     else result = G[o.method](o);
     if (result.error) { showMessages($("#genMessages"), [result.error], []); return; }
+    if (med.left.length) result.notes.push(`Only the ${med.name} products are used; the others are left out (a taper is for one medicine).`);
+    result.medicine = med;
 
     const names = {};
     productEls().forEach((el, i) => { names[el.dataset.id] = `Product ${i + 1}: ${E.describeProduct(readProduct(el))}`; });
@@ -301,7 +360,7 @@
     body.textContent = "";
     result.steps.forEach((s, i) => {
       const tr = document.createElement("tr");
-      const p = s.productId === E.COMBINE ? E.combinedProduct(plan.products) : plan.products.find(x => x.id === s.productId);
+      const p = s.productId === E.COMBINE ? E.combinedProduct(med.products) : plan.products.find(x => x.id === s.productId);
       // "Product 2: 1½ × 50 mg tablets", "Combined: 1 × 5 mg tablet + 4 × 1 mg tablets" (the mg are in their own column)
       const amountOf = d => (p ? (E.scheduleDosage(d, p).match(/\((.*)\)$/) || [])[1] : null) || "as labelled";
       // Split doses: "Product 3: morning 2 × 100 mg capsules (200 mg), night ..."
@@ -323,6 +382,15 @@
       notes.appendChild(div);
     }
     notes.hidden = !result.notes.length;
+    // Cautions (v2.1): larger cuts than asked for, short intervals, weekly limit. They must be
+    // accepted before the steps can be used, and they stay with the plan (warnings, clinical note).
+    const cautions = $("#genCautions");
+    const list = $("#genCautionList");
+    list.textContent = "";
+    for (const text of result.cautions || []) list.appendChild(el("li", text));
+    cautions.hidden = !(result.cautions || []).length;
+    $("#genAccept").checked = false;
+    $("#genApplyButton").disabled = !cautions.hidden;
     built = result;
     $("#genPreview").hidden = false;
   }
@@ -331,18 +399,24 @@
   // set-times style when the doses are split across the day.
   function applyTaper() {
     if (!built) return;
+    if ((built.cautions || []).length && !$("#genAccept").checked) return;
+    const med = built.medicine || { key: "", name: "" };
     let otherId = null;
     if (built.steps.some(s => s.productId === null)) {
-      const existing = productEls().find(el => readProduct(el).type === "other" && readProduct(el).label === OTHER_LABEL);
-      otherId = (existing || addProduct({ type: "other", label: OTHER_LABEL })).dataset.id;
+      const existing = productEls().find(e => { const p = readProduct(e); return p.type === "other" && p.label === OTHER_LABEL && E.medicineKey(p) === med.key; });
+      const other = existing || addProduct({ type: "other", label: OTHER_LABEL });
+      if (med.name) other.dataset.medicine = med.name;
+      otherId = other.dataset.id;
+      refreshProducts();
     }
+    const combineId = med.key ? `${E.COMBINE}:${med.key}` : E.COMBINE;
     const split = built.steps.some(s => s.pairs);
     $("#dosingStyle").value = split ? "times" : "perDay";
     showStyle();
     for (const el of stepEls()) el.remove();
     for (const s of built.steps) {
       const el = addStep();
-      el.querySelector(".tc-product-select").value = s.productId === null ? otherId : s.productId;
+      el.querySelector(".tc-product-select").value = s.productId === null ? otherId : s.productId === E.COMBINE ? combineId : s.productId;
       el.querySelector(":scope > .tc-perday .tc-dose").value = String(s.dose);
       el.querySelector(".tc-frequency").value = "1";
       el.querySelector(".tc-duration").value = String(s.duration);
@@ -356,6 +430,7 @@
       }
     }
     renumberSteps();
+    appliedNotes = (built.cautions || []).map(c => `Accepted when the taper was built: ${c}`);
     hidePreview();
     calculate();
     $("#taperScheduleDiv").scrollIntoView({ block: "start" });
@@ -453,8 +528,9 @@
       ? `This assumes the rest of a split tablet is kept for a later dose. If it is thrown away: ${r.notKeptText}.`
       : "";
     note.hidden = !r.notKeptText;
-    const warn = E.warnings(plan);
+    const warn = E.warnings(plan).concat(appliedNotes);
     if (warn.length) listInto($("#formWarnings"), warn);
+    return plan;
   }
 
   // ---- Handout and clinical note ----
@@ -470,14 +546,36 @@
   ];
 
   // Checks the plan and the start date; shows problems beside the buttons. Returns the plan or null.
+  // v2.1: results and warnings are worked out again first (never left cleared), the medicine is
+  // named and matches the products, a compounded product is described, and the tick list fits.
   function readyPlan() {
-    clearMessages();
+    calculate();
+    $("#pdfMessages").hidden = true;
+    $("#pdfMessages").textContent = "";
     $("#copyStatus").hidden = true;
     const plan = readPlan();
     const problems = E.validate(plan);
     const startDate = E.parseISODate($("#startDatePicker").value);
     const messages = problems.map(p => p.message);
     if (!startDate) messages.push("Select a valid start date.");
+    if (!problems.length) {
+      const meds = E.medicinesUsed(plan);
+      const nameBox = $("#medicationName");
+      if (!nameBox.value.trim() && meds.size === 1) nameBox.value = [...meds.values()][0];
+      const name = nameBox.value.trim();
+      if (!name) { messages.push("Enter the medicine name: it is printed on every page of the handout."); nameBox.classList.add("tc-invalid"); }
+      else if (meds.size === 1) {
+        const [key, medName] = [...meds.entries()][0];
+        const names = [key, medName.toLowerCase(), ...plan.products.filter(p => E.medicineKey(p) === key).map(p => (p.medicine || "").toLowerCase())];
+        if (!names.some(n => n && name.toLowerCase().includes(n))) { messages.push(`The medicine name "${name}" doesn't match the products (${medName}). Correct it before printing or copying.`); nameBox.classList.add("tc-invalid"); }
+      }
+      const used = new Set(plan.steps.map(s => s.productId));
+      plan.products.forEach((p, i) => {
+        if (p.type === "other" && used.has(p.id) && p.label.trim() === OTHER_LABEL) messages.push(`Product ${i + 1} is the compounded product added by "Build a taper". Replace its name with what the pharmacy will make (form, strength, how often, and for a modified-release medicine such as venlafaxine whether it is modified-release) before printing or copying.`);
+      });
+      const days = plan.steps.reduce((sum, st) => sum + st.duration, 0);
+      if ($("#includeTickList").checked && days > 366) messages.push(`The daily tick list is limited to a year and this taper is ${days} days: untick it, or print a shorter plan.`);
+    }
     if (messages.length) {
       showMessages($("#pdfMessages"), messages, problems);
       if (!startDate) $("#startDatePicker").classList.add("tc-invalid");
@@ -505,6 +603,16 @@
     return t;
   }
 
+  // The medicine's name as the first header row: a table's header repeats on every printed page,
+  // so every page names the medicine (v2.1).
+  function named(t, name) {
+    const th = el("th", name, "tc-h-name");
+    th.colSpan = t.tHead.rows[0].cells.length;
+    th.scope = "colgroup";
+    t.tHead.insertRow(0).appendChild(th);
+    return t;
+  }
+
   // Fills #handout (shown only when printing).
   function buildHandout(plan, startDate) {
     const box = $("#handout");
@@ -512,10 +620,10 @@
     const name = $("#medicationName").value.trim();
     const ranges = E.buildRanges(plan, startDate);
     const r = E.calculate(plan);
-    box.appendChild(el("h1", name ? `${name}: your reducing schedule` : "Your reducing schedule"));
+    box.appendChild(el("h1", `${name}: your reducing schedule`));
     box.appendChild(el("p", `Starts ${ranges[0].from}, finishes ${ranges[ranges.length - 1].to} (${r.totalDuration} ${r.totalDuration === 1 ? "day" : "days"}).`, "tc-h-meta"));
-    box.appendChild(table(["Dates", "Each day, take", "Total a day"],
-      ranges.map(x => [`${x.from} to ${x.to}\n(${x.days} ${x.days === 1 ? "day" : "days"})`, x.take, E.formatMg(x.mgPerDay)]), "tc-h-table"));
+    box.appendChild(named(table(["Dates", "Each day, take", "Total a day"],
+      ranges.map(x => [`${x.from} to ${x.to}\n(${x.days} ${x.days === 1 ? "day" : "days"})`, x.take, E.formatMg(x.mgPerDay)]), "tc-h-table"), name));
 
     const notes = $("#patientNotes").value.trim();
     const advice = el("div", undefined, "tc-h-advice");
@@ -523,7 +631,7 @@
     const ul = el("ul");
     if (notes) for (const line of notes.split(/\n+/)) ul.appendChild(el("li", line));
     ul.appendChild(el("li", "Follow the dates above. Don't stop suddenly or change the doses without talking to your prescriber."));
-    ul.appendChild(el("li", "If you feel unwell or have new or worse symptoms while reducing, contact your prescriber: the schedule can be slowed down or paused."));
+    ul.appendChild(el("li", "This schedule is a guide. If withdrawal symptoms occur, or you feel unwell or have new or worse symptoms while reducing, contact your prescriber before reducing the dose further. The schedule may need to be adjusted: it can be slowed down or paused."));
     advice.appendChild(ul);
     box.appendChild(advice);
 
@@ -547,7 +655,7 @@
           day.setDate(day.getDate() + 1);
         }
       }
-      ticks.appendChild(table(["Date", "Take", "Done"], rows, "tc-h-table tc-h-ticktable"));
+      ticks.appendChild(named(table(["Date", "Take", "Done"], rows, "tc-h-table tc-h-ticktable"), name));
       box.appendChild(ticks);
     }
     box.appendChild(el("p", `Prepared ${E.formatDate(new Date())} with the Medication Tapering Calculator v${VERSION} (jackofallorgans.com). A guide only: follow your prescriber's instructions.`, "tc-h-foot"));
@@ -563,7 +671,7 @@
   function showNote() {
     const ready = readyPlan();
     if (!ready) return null;
-    const text = E.clinicalNote(ready.plan, ready.startDate, { medication: $("#medicationName").value });
+    const text = E.clinicalNote(ready.plan, ready.startDate, { medication: $("#medicationName").value, extraNotes: appliedNotes });
     $("#clinicalNote").value = text;
     $("#noteBox").hidden = false;
     return text;
@@ -658,6 +766,20 @@
       $("#noteBox").hidden = true;
       $("#copyStatus").hidden = true;
     };
+    // Results go as soon as a product, a step or the dosing style changes (v2.1); notes accepted
+    // when the taper was built go when the steps are changed by hand.
+    const staleResults = e => {
+      if (e.target.closest("#stepList, .tc-remove-step, #addTaperStepButton")) appliedNotes = [];
+      clearResults();
+      $("#formWarnings").hidden = true;
+      $("#formWarnings").textContent = "";
+    };
+    for (const id of ["#productList", "#stepList", "#dosingStyle"]) {
+      $(id).addEventListener("input", staleResults);
+      $(id).addEventListener("change", staleResults);
+    }
+    $("#taperingCalculator").addEventListener("click", e => { if (e.target.closest(".tc-remove-step, .tc-remove-product, .tc-remove-pair, .tc-add-pair, #addTaperStepButton, #addProductButton, #addPresetButton")) staleResults(e); });
+    $("#genAccept").addEventListener("change", () => { $("#genApplyButton").disabled = !$("#genAccept").checked; });
     $("#taperingCalculator").addEventListener("input", staleNote);
     $("#taperingCalculator").addEventListener("change", staleNote);
     $("#taperingCalculator").addEventListener("click", e => { if (e.target.closest(".tc-remove-step, .tc-remove-product, .tc-remove-pair, #addTaperStepButton, #genApplyButton")) staleNote(e); });

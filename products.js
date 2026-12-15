@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v2.0: optional NZ product presets (data only).
+// Medication Tapering Calculator v2.1: optional NZ product presets (data only).
 // Choosing a preset fills in product rows; everything stays editable and free entry is always
 // available. Products are named by medicine, not brand: brands and funding change often, so the
 // presets carry only strengths, forms and splitting, and each note says to check the product
@@ -11,6 +11,8 @@
 //   Gabapentin, pregabalin, amitriptyline, nortriptyline: Medsafe data sheets and Pharmac notices,
 //   read 15 Dec 2026 (named in each preset's source).
 // Product fields are those of taper-engine.js: type, strength, split, concentration, measure, label.
+// medicine is the active ingredient: every product the preset adds carries it, and a taper may use
+// only one medicine (prednisone and prednisolone count as one; taper-engine.js).
 // builder (optional) sets "Build a taper" for the medicine: method, percent, every (days),
 // stopBelow (mg), allowOther, times (doses a day: "once", "night", "bd" or "tds"), maxPerWeek (mg).
 // SSRIs in Table 46-1 use the chapter 46 method instead (app.js).
@@ -24,6 +26,7 @@
   const PRESETS = [
     {
       id: "prednisone",
+      medicine: "Prednisone",
       name: "Prednisone tablets",
       products: [
         { type: "tablet", strength: 20, split: 1, label: "Prednisone" },
@@ -36,6 +39,7 @@
     },
     {
       id: "prednisolone-liquid",
+      medicine: "Prednisolone",
       name: "Prednisolone oral liquid 5 mg/mL",
       products: [
         { type: "liquid", concentration: 5, measure: 0.1, label: "Prednisolone" }
@@ -45,6 +49,7 @@
     },
     {
       id: "citalopram",
+      medicine: "Citalopram",
       name: "Citalopram",
       products: [
         { type: "tablet", strength: 20, split: 2, label: "Citalopram" }
@@ -54,6 +59,7 @@
     },
     {
       id: "escitalopram",
+      medicine: "Escitalopram",
       name: "Escitalopram",
       products: [
         { type: "tablet", strength: 20, split: 1, label: "Escitalopram" },
@@ -65,6 +71,7 @@
     },
     {
       id: "fluoxetine",
+      medicine: "Fluoxetine",
       name: "Fluoxetine",
       products: [
         { type: "capsule", strength: 20, label: "Fluoxetine" },
@@ -75,6 +82,7 @@
     },
     {
       id: "paroxetine",
+      medicine: "Paroxetine",
       name: "Paroxetine",
       products: [
         { type: "tablet", strength: 20, split: 2, label: "Paroxetine" }
@@ -84,6 +92,7 @@
     },
     {
       id: "sertraline",
+      medicine: "Sertraline",
       name: "Sertraline",
       products: [
         { type: "tablet", strength: 100, split: 1, label: "Sertraline" },
@@ -94,18 +103,20 @@
     },
     {
       id: "venlafaxine",
+      medicine: "Venlafaxine",
       name: "Venlafaxine (modified-release)",
       products: [
         { type: "capsule", strength: 150, label: "Venlafaxine XR" },
         { type: "capsule", strength: 75, label: "Venlafaxine XR" },
         { type: "capsule", strength: 37.5, label: "Venlafaxine XR" }
       ],
-      note: `37.5, 75 and 150 mg modified-release capsules, swallowed whole (do not split). Venlafaxine is not in Table 46-1, so use "Percentage of the current dose" or "Same amount each time" in "Build a taper". Below 37.5 mg a compounded product arranged with a pharmacy is needed ("Other"); "Build a taper" can add it. Venlafaxine is known for withdrawal symptoms, so small late steps are worth planning. ${CHECK}`,
+      note: `37.5, 75 and 150 mg modified-release capsules, swallowed whole (do not split). Venlafaxine is not in Table 46-1, so use the proportional taper or "Same amount each time" in "Build a taper". Below 37.5 mg a compounded product arranged with a pharmacy is needed ("Other"); "Build a taper" can add it. Venlafaxine is known for withdrawal symptoms, so small late steps are worth planning. ${CHECK}`,
       source: AD_SOURCE,
       builder: { method: "percentage" }
     },
     {
       id: "amitriptyline",
+      medicine: "Amitriptyline",
       name: "Amitriptyline",
       products: [
         { type: "tablet", strength: 50, split: 1, label: "Amitriptyline" },
@@ -118,6 +129,7 @@
     },
     {
       id: "nortriptyline",
+      medicine: "Nortriptyline",
       name: "Nortriptyline",
       products: [
         { type: "tablet", strength: 25, split: 1, label: "Nortriptyline" },
@@ -129,6 +141,7 @@
     },
     {
       id: "gabapentin",
+      medicine: "Gabapentin",
       name: "Gabapentin",
       products: [
         { type: "capsule", strength: 400, label: "Gabapentin" },
@@ -141,6 +154,7 @@
     },
     {
       id: "pregabalin",
+      medicine: "Pregabalin",
       name: "Pregabalin",
       products: [
         { type: "capsule", strength: 300, label: "Pregabalin" },
