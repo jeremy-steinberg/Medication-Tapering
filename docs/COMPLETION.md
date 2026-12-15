@@ -11,7 +11,7 @@ Update this file at the end of **every** iteration: the status block, the phase 
 | **Current repo version** | v1.0 (the `Tapering - Triple` code as of commit `8cbbffc`, 30 Nov 2025; no version markers yet) |
 | **Live version** | Believed to be `Tapering - Triple`, hand-adapted for inline embedding. Not yet confirmed byte for byte (Phase 0). |
 | **Plugin folder / shortcode** | `tapering-calculator` / `[tapering_calculator]` (legacy built-in entry; no `calculator.json`) |
-| **Current phase** | Planning complete. Phase 0 not started. |
+| **Current phase** | Planning complete; decisions D1–D7 answered. Phase 0 not started. |
 | **Last updated** | 15 Dec 2026 |
 | **Package** | none yet |
 
@@ -21,7 +21,7 @@ Status key: `[ ]` not started, `[~]` in progress, `[x]` done, `[-]` dropped (say
 
 ### Phase 0: Baseline
 - [ ] Download the live `tapering-calculator` folder from the dashboard; diff against `Tapering - Triple`; record differences here
-- [ ] Decision D1 recorded; old folders moved to `archive/` (or deleted)
+- [ ] Old folders moved to `archive/` (D1 decided: archive)
 - [ ] README rewritten
 - [ ] Reference cases written down (prednisone linear, time-dose, variable strength)
 
@@ -58,8 +58,8 @@ Status key: `[ ]` not started, `[~]` in progress, `[x]` done, `[-]` dropped (say
 
 ### Phase 6: Outputs (v2.0)
 - [ ] Clinical note to copy
-- [ ] One-page printable handout (date ranges) and optional calendar
-- [ ] jsPDF removed or self-hosted (decision D3); no network calls
+- [ ] Printable handout (date ranges, multi-page OK, clean page breaks) and optional calendar
+- [ ] jsPDF removed (D3); no network calls
 - [ ] Optional dose-over-time chart
 
 ### Phase 7: Polish and release
@@ -76,18 +76,19 @@ Add one row per iteration, newest last. Say what changed, what was verified, and
 | # | Date | Version | What changed | Verified |
 |---|---|---|---|---|
 | 0 | 15 Dec 2026 | v1.0 (unchanged) | Planning. Confirmed `Tapering - Triple` is the live variant (matches the live page's three modes and PDF box; only folder changed since 2023; identical to `E:\Github\Tapering\Tapering - Triple`). Read the code and listed 18 problems. Read chapter 46. Wrote `IMPROVEMENT-PLAN.md` and this log. No code changed. | Live page text compared via web fetch; local and repo copies diffed (identical). Server copy not yet downloaded. |
+| 1 | 15 Dec 2026 | v1.0 (unchanged) | Recorded Jeremy's answers to D1–D7 in the plan and this log. Handout may run to several pages (plan updated). No code changed. | Docs only. |
 
 ## Decisions on record
 
 | # | Topic | Decision | Made by / date |
 |---|---|---|---|
-| D1 | Old folders | open | |
-| D2 | Inline vs iframe | open (recommend iframe) | |
-| D3 | jsPDF vs print handout | open (recommend print handout) | |
-| D4 | Scope of drug-specific content | open (recommend SSRI presets + prednisone first) | |
-| D5 | NZ product presets | open (recommend yes, optional) | |
-| D6 | Table 46-1 vs primary sources | open (recommend derive and cross-check) | |
-| D7 | Medsafe WAND notification | open (shared with the switch planner) | |
+| D1 | Old folders | Archive to `archive/` | Jeremy, 15 Dec 2026 |
+| D2 | Inline vs iframe | Iframe, following the jackofallorgans-calculators skill; folder and shortcode unchanged | Jeremy, 15 Dec 2026 |
+| D3 | jsPDF vs print handout | Printable handout; more than one page is fine | Jeremy, 15 Dec 2026 |
+| D4 | Scope of drug-specific content | Generic engine + ch 46 SSRI presets + prednisone template first | Jeremy, 15 Dec 2026 |
+| D5 | NZ product presets | Yes, optional, with Pharmac check date | Jeremy, 15 Dec 2026 |
+| D6 | Table 46-1 vs primary sources | Derive from primary sources, cross-check Table 46-1, cite both | Jeremy, 15 Dec 2026 |
+| D7 | Medsafe WAND notification | Not notified as a medical device (fact recorded) | Jeremy, 15 Dec 2026 |
 
 ## Verification (current)
 
@@ -99,5 +100,4 @@ Add one row per iteration, newest last. Say what changed, what was verified, and
 
 ## Open items for Jeremy
 
-1. Answer decisions D1–D7 (see the plan, section 6), or say "go with the recommendations".
-2. When Phase 0 starts: Dashboard → Calculators → Installed calculators → **Download** on the Tapering row, and put the zip where Claude can read it.
+1. When Phase 0 starts: Dashboard → Calculators → Installed calculators → **Download** on the Tapering row, and put the zip where Claude can read it.

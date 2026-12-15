@@ -62,14 +62,14 @@ The planner (`E:\Github\Antidepressant-calculator`, v1.24, 20 audit rounds, 408 
 
 | Lesson | How it applies here |
 |---|---|
-| **Iframe embedding with the frame-height handshake** (`wordpress.html`, `frame-height.js`, `wordpress-embed.js`, `calculator.json`, `alignwide`) | Fixes the CSS leakage both ways and lets one `index.html` run locally and on the site. Keep the folder `tapering-calculator` and shortcode `tapering_calculator` so the existing page keeps working. |
+| **Iframe embedding with the frame-height handshake** (decided, D2) (`wordpress.html`, `frame-height.js`, `wordpress-embed.js`, `calculator.json`, `alignwide`) | Fixes the CSS leakage both ways and lets one `index.html` run locally and on the site. Keep the folder `tapering-calculator` and shortcode `tapering_calculator` so the existing page keeps working. |
 | **Pure logic separated from the page** (`rules.js` data, `plan.js` pure functions, `app.js` UI) | `taper-engine.js` (pure: build steps, check deliverability, count quantities, dates), `products.js` (formulations and presets with sources), `app.js` (UI, note, handout). |
 | **Browser-run tests** (`tests/test.html`, `tests/app-test.html`, run through `preview.ps1`; no Node on the PC) | Same: engine tests and page tests that open in the browser. |
 | **Doses must be makeable from real products** (NZ products, break-line facts from data sheets, half-tablet tick) | Core feature: every dose is checked against the chosen formulation (whole / half / quarter tablets, liquid volume to 0.1 mL, or "compounded/other: as labelled"). |
 | **Halving / hyperbolic tapers** (v1.13, v1.24: Horowitz & Taylor, NICE NG222, low certainty) | Built in as a generator, with the evidence level stated. |
 | **Prescriber autonomy** (v1.8 decision: no specialist gating) | Generators suggest; the prescriber edits freely. Hard blocks only for things that cannot be dispensed or printed. Unusual choices are flagged and recorded in the note, not refused. |
 | **Show the source and the version of each rule** | Every preset names its source, edition and date read. Footer shows version and revision date. |
-| **Printable one-page patient handout + clinical note** (v1.23 A4 print layout) | Replace the per-day PDF with a print stylesheet handout grouped by date range, plus an optional calendar page. Removes the jsPDF CDN call. |
+| **Printable patient handout + clinical note** (v1.23 A4 print layout) | Replace the per-day PDF with a print stylesheet handout grouped by date range, plus an optional calendar page (multi-page is fine, D3). Removes the jsPDF CDN call. |
 | **Patient data stays in the browser** | Keep: no network calls, no storage, said on the page. |
 | **Version everywhere + completion report + independent audits** | Version comment, `<title>`, footer, every `?v=`, `wordpress.html`; `COMPLETION.md` updated each iteration; an audit round after each feature phase. |
 | **Edge cases found by audits were mostly about the final table, not the generator** | Always validate the *final edited table*, never only the generated one. |
@@ -122,7 +122,7 @@ Switching view never deletes data; it only shows or hides columns.
 - **Quantities to prescribe**, per formulation, counting broken-tablet waste and liquid volume (mL, rounded up to bottles if the pack size is known), with optional extra days' supply.
 - **Sig** in plain NZ prescription wording.
 - **Clinical note** to copy: medicine, start dose, method and settings, source, quantities, review dates, any flagged choices.
-- **Patient handout** (print stylesheet, A4, one page where possible): date-range table, how to measure liquid doses, what withdrawal feels like and what to do (hold or go back to the last dose and contact us), plus optional tick-off calendar page.
+- **Patient handout** (print stylesheet, A4; can run to several pages, with clean page breaks): date-range table, how to measure liquid doses, what withdrawal feels like and what to do (hold or go back to the last dose and contact us), plus optional tick-off calendar page.
 - Optional: a small dose-over-time chart (dose and, for SSRI presets, approximate occupancy) to show the hyperbolic shape. Nice to have, not core.
 
 ### 4.5 Files (target layout)
@@ -151,30 +151,30 @@ Each phase ends with: tests passing, `COMPLETION.md` updated (iteration log row,
 
 | Phase | Goal | Main tasks | Done when |
 |---|---|---|---|
-| **0. Baseline** | Know exactly what is live and tidy the repo | Download the live `tapering-calculator` folder from the dashboard and diff it against `Tapering - Triple`. Move the four folders to `archive/` (decision D1). Rewrite README. Record the current behaviour with a few reference cases (prednisone 40 mg reducing 5 mg weekly; a time-dose case; a variable-strength case) to use as regression tests. | Live copy diffed and recorded; repo tidy; reference cases written down. |
+| **0. Baseline** | Know exactly what is live and tidy the repo | Download the live `tapering-calculator` folder from the dashboard and diff it against `Tapering - Triple`. Move the old folders to `archive/` (D1). Rewrite README. Record the current behaviour with a few reference cases (prednisone 40 mg reducing 5 mg weekly; a time-dose case; a variable-strength case) to use as regression tests. | Live copy diffed and recorded; repo tidy; reference cases written down. |
 | **1. Foundations (v1.1)** | Same features, safe structure | Split into `taper-engine.js` / `app.js`; scoped CSS; iframe pattern with `calculator.json` keeping folder and shortcode; version markers everywhere; browser tests for the existing behaviour; replace `alert()` with inline messages; keep data when switching mode. | Live page looks and behaves the same, embedded by iframe with no inner scroll, tests green. |
 | **2. Correctness (v1.2)** | Fix the bugs in 1.3 | Deliverability check (tablet fractions, liquid volume); formatted sig in every mode; quantity counting with half-tablet waste; validation of the final table (no zero or negative values, no blank steps, total duration shown). | Each bug in 1.3 has a test that failed before and passes now. |
 | **3. Unified schedule + formulations (v1.5)** | One model, any formulation per step | Section 4.1 and 4.2; liquid and capsule support; per-step formulation; product presets with Pharmac check date. | A taper can go 20 mg tabs → 5 mg tabs → liquid in one table and print correctly. |
 | **4. Generators (v1.8)** | Help build the long tail | Fixed-amount and percentage generators; chapter 46 SSRI presets cross-checked against Horowitz & Taylor / Maudsley; preview before accepting; everything stays editable. | Presets reproduce Table 46-1 exactly (tested); percentage generator never rises, never skips below the floor, always deliverable. |
 | **5. Clinical content (v1.9)** | Guidance and provenance on the page | Withdrawal vs relapse box; "hold or go back" advice; steroid adrenal insufficiency warning and sick-day rules from the 2024 ESE/ES guideline; sources panel with versions and dates; independent-tool notice; privacy line; footer with version and revision date. | Every clinical statement on the page has a cited source with a date. |
-| **6. Outputs (v2.0)** | What the prescriber and patient take away | Clinical note; one-page printable handout with date ranges and calendar option; drop jsPDF (decision D3); optional chart. | Handout fits one A4 page for a 12-step taper; no network calls (checked in the network panel). |
+| **6. Outputs (v2.0)** | What the prescriber and patient take away | Clinical note; printable handout with date ranges and calendar option (multi-page allowed, clean page breaks); drop jsPDF (D3); optional chart. | Handout prints cleanly on A4 for a long taper (header repeats, no step split across pages); no network calls (checked in the network panel). |
 | **7. Polish and release** | Ship it | 375px mobile check; preview through `preview.ps1` (height grows and shrinks); package with `make-zip.ps1 -Folder tapering-calculator`; hand over upload steps; audit round; live check after upload. | Zip handed over, live page checked. |
 
 Phases 1–2 could ship on their own as a safe update before the bigger work.
 
 ---
 
-## 6. Decisions for Jeremy
+## 6. Decisions (answered by Jeremy, 15 Dec 2026)
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 |---|---|---|
-| D1 | Old folders (Standard, Dual, Dose Time Pairs): delete or move to `archive/`? | Move to `archive/`; git keeps the history anyway. |
-| D2 | Keep inline embedding or move to the iframe pattern? | Iframe, as in the switch planner. Same folder and shortcode, so the existing page needs no edit. |
-| D3 | Keep jsPDF "Download PDF" or replace with a print-to-PDF handout? | Replace with a print stylesheet (browsers save as PDF), removing the CDN call. Could self-host jsPDF instead if you want a one-click file. |
-| D4 | How much drug-specific content? | Generic engine + chapter 46 SSRI presets + prednisone template first; SNRIs, benzodiazepines and others later. |
-| D5 | NZ-specific product presets (Pharmac funded strengths, liquids)? | Yes, as optional presets with a check date; free entry always available. |
-| D6 | Use Table 46-1's numbers directly, or derive presets from the primary sources and show Table 46-1 as a cross-check? | Derive from Horowitz & Taylor / Maudsley and confirm they match Table 46-1; cite both. |
-| D7 | Regulatory: does a dose-generating tool need a Medsafe WAND notification? (also open for the switch planner) | Decide once for both tools. |
+| D1 | Old folders (Standard, Dual, Dose Time Pairs) | **Archive**: move to `archive/` (never zipped). |
+| D2 | Inline embedding or iframe? | **Iframe**, following the jackofallorgans-calculators skill (Medical Calculators plugin conventions: `calculator.json`, `wordpress.html`, frame-height handshake, `preview.ps1`, `make-zip.ps1`). Same folder `tapering-calculator` and shortcode `tapering_calculator`. |
+| D3 | jsPDF or printable handout? | **Printable handout** (print stylesheet; browsers save as PDF). jsPDF and its CDN call are removed. **More than one page is fine**: no one-page limit, but it should paginate cleanly (repeat the table header, avoid splitting a step across pages). |
+| D4 | Scope of drug-specific content | **Agreed**: generic engine + chapter 46 SSRI presets + prednisone template first; others later. |
+| D5 | NZ product presets | **Agreed**: optional presets with a Pharmac check date; free entry always available. |
+| D6 | Table 46-1 or primary sources? | **Agreed**: derive from Horowitz & Taylor / Maudsley, cross-check against Table 46-1, cite both. |
+| D7 | Medsafe WAND notification | **Not notified** as a medical device. Recorded as a fact; no work planned on it. Keep wording that frames the tool as a guide that the prescriber checks. |
 
 ## 7. Risks
 
