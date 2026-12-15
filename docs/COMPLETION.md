@@ -9,9 +9,9 @@ Update this file at the end of **every** iteration: the status block, the phase 
 | | |
 |---|---|
 | **Current repo version** | v1.0 (the `Tapering - Triple` code as of commit `8cbbffc`, 30 Nov 2025; no version markers yet) |
-| **Live version** | Believed to be `Tapering - Triple`, hand-adapted for inline embedding. Not yet confirmed byte for byte (Phase 0). |
+| **Live version** | `Tapering - Triple`, confirmed from the dashboard download on 15 Dec 2026: same JavaScript, older CSS (no footer styles), `index.html` without the local asset lines. Snapshot in `archive/live-server-2026-12-15/`. |
 | **Plugin folder / shortcode** | `tapering-calculator` / `[tapering_calculator]` (legacy built-in entry; no `calculator.json`) |
-| **Current phase** | Planning complete; decisions D1–D7 answered. Phase 0 not started. |
+| **Current phase** | Phase 0 done. Phase 1 (foundations, v1.1) next. |
 | **Last updated** | 15 Dec 2026 |
 | **Package** | none yet |
 
@@ -20,10 +20,10 @@ Update this file at the end of **every** iteration: the status block, the phase 
 Status key: `[ ]` not started, `[~]` in progress, `[x]` done, `[-]` dropped (say why in the log).
 
 ### Phase 0: Baseline
-- [ ] Download the live `tapering-calculator` folder from the dashboard; diff against `Tapering - Triple`; record differences here
-- [ ] Old folders moved to `archive/` (D1 decided: archive)
-- [ ] README rewritten
-- [ ] Reference cases written down (prednisone linear, time-dose, variable strength)
+- [x] Download the live `tapering-calculator` folder from the dashboard; diff against `Tapering - Triple`; record differences (see Status and plan 1.1)
+- [x] Old folders moved to `archive/` (D1); live snapshot kept in `archive/live-server-2026-12-15/`
+- [x] README rewritten
+- [x] Reference cases captured from the running v1.0 code: `docs/REFERENCE-CASES.md` (A–C normal, D–F bugs), script `tools/capture-reference-cases.cjs`
 
 ### Phase 1: Foundations (v1.1)
 - [ ] `taper-engine.js` (pure) / `app.js` (UI) split
@@ -77,6 +77,7 @@ Add one row per iteration, newest last. Say what changed, what was verified, and
 |---|---|---|---|---|
 | 0 | 15 Dec 2026 | v1.0 (unchanged) | Planning. Confirmed `Tapering - Triple` is the live variant (matches the live page's three modes and PDF box; only folder changed since 2023; identical to `E:\Github\Tapering\Tapering - Triple`). Read the code and listed 18 problems. Read chapter 46. Wrote `IMPROVEMENT-PLAN.md` and this log. No code changed. | Live page text compared via web fetch; local and repo copies diffed (identical). Server copy not yet downloaded. |
 | 1 | 15 Dec 2026 | v1.0 (unchanged) | Recorded Jeremy's answers to D1–D7 in the plan and this log. Handout may run to several pages (plan updated). No code changed. | Docs only. |
+| 2 | 15 Dec 2026 | v1.0 (unchanged) | **Phase 0.** Diffed the live server folder against the repo: JS identical, live CSS older (missing footer styles), live `index.html` is a full HTML document inserted inline and loads jsPDF from cdnjs. Moved Standard, Dual and Dose Time Pairs to `archive/` with a snapshot of the live folder. Rewrote README. Captured 6 reference cases from the running code; confirmed bugs D (0.34 of a tablet accepted) and E (raw fraction in sig, a third of a tablet accepted); no validation fired in any case. No calculator code changed. | Reference capture run twice with identical output. |
 
 ## Decisions on record
 
@@ -92,7 +93,7 @@ Add one row per iteration, newest last. Say what changed, what was verified, and
 
 ## Verification (current)
 
-- Tests: none exist yet.
+- Tests: none in the calculator yet. Reference outputs for 6 cases captured with Playwright (`tools/capture-reference-cases.cjs`); a second run gave identical results.
 - Mock WordPress preview: not run.
 - Live page: text checked on 15 Dec 2026 (three modes, PDF box present).
 
@@ -100,4 +101,4 @@ Add one row per iteration, newest last. Say what changed, what was verified, and
 
 ## Open items for Jeremy
 
-1. When Phase 0 starts: Dashboard → Calculators → Installed calculators → **Download** on the Tapering row, and put the zip where Claude can read it.
+1. Nothing needed for Phase 1 to start.

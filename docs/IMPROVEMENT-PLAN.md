@@ -19,7 +19,11 @@ The repo has four folders. **`Tapering - Triple` is the live version.**
 | `Tapering - Standard` | First single-mode version | Superseded. |
 | `Tapering - Dose Time Pairs` | First time-dose version | Superseded. |
 
-**Not yet confirmed:** that the files on the server match the repo byte for byte. The repo's `tapering.html` is a full HTML document that loads `./src/...` relative paths, which would not work as an inline fragment inside a WordPress page, and the live page has a disclaimer and copyright line that are not in the repo. So the live folder has probably been hand-adapted. Phase 0 starts by downloading it from the dashboard.
+**Confirmed 15 Dec 2026** from the dashboard download (snapshot in `archive/live-server-2026-12-15/`). The server folder holds `index.html`, `styles.css` and `script.js`:
+- `script.js` is byte-identical to `Tapering - Triple/src/tapering.js`.
+- `styles.css` is the 19 Nov 2023 version: it lacks the `#calc_source` footer styles added to the repo later, so the "Calculator written by" line is unstyled on the live page.
+- `index.html` is the repo's `tapering.html` minus the two local `<link>`/`<script>` lines (the plugin enqueues the CSS and JS). It is still a **full HTML document** (`<html>`, `<head>`, `<body>`) inserted into the WordPress page, which is invalid nesting that browsers tolerate. It loads jsPDF from cdnjs.
+- The disclaimer and copyright on the live page come from the theme, not the calculator.
 
 ### 1.2 What the current calculator does well
 
@@ -151,7 +155,7 @@ Each phase ends with: tests passing, `COMPLETION.md` updated (iteration log row,
 
 | Phase | Goal | Main tasks | Done when |
 |---|---|---|---|
-| **0. Baseline** | Know exactly what is live and tidy the repo | Download the live `tapering-calculator` folder from the dashboard and diff it against `Tapering - Triple`. Move the old folders to `archive/` (D1). Rewrite README. Record the current behaviour with a few reference cases (prednisone 40 mg reducing 5 mg weekly; a time-dose case; a variable-strength case) to use as regression tests. | Live copy diffed and recorded; repo tidy; reference cases written down. |
+| **0. Baseline** (done 15 Dec 2026) | Know exactly what is live and tidy the repo | Download the live `tapering-calculator` folder from the dashboard and diff it against `Tapering - Triple`. Move the old folders to `archive/` (D1). Rewrite README. Record the current behaviour with a few reference cases (prednisone 40 mg reducing 5 mg weekly; a time-dose case; a variable-strength case) to use as regression tests. | Live copy diffed and recorded; repo tidy; reference cases written down. |
 | **1. Foundations (v1.1)** | Same features, safe structure | Split into `taper-engine.js` / `app.js`; scoped CSS; iframe pattern with `calculator.json` keeping folder and shortcode; version markers everywhere; browser tests for the existing behaviour; replace `alert()` with inline messages; keep data when switching mode. | Live page looks and behaves the same, embedded by iframe with no inner scroll, tests green. |
 | **2. Correctness (v1.2)** | Fix the bugs in 1.3 | Deliverability check (tablet fractions, liquid volume); formatted sig in every mode; quantity counting with half-tablet waste; validation of the final table (no zero or negative values, no blank steps, total duration shown). | Each bug in 1.3 has a test that failed before and passes now. |
 | **3. Unified schedule + formulations (v1.5)** | One model, any formulation per step | Section 4.1 and 4.2; liquid and capsule support; per-step formulation; product presets with Pharmac check date. | A taper can go 20 mg tabs → 5 mg tabs → liquid in one table and print correctly. |
