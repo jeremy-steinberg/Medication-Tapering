@@ -167,6 +167,7 @@ Each phase ends with: tests passing, `COMPLETION.md` updated (iteration log row,
 | **7. Polish and release** (done in the repo 15 Dec 2026, v1.8; upload is Jeremy's) | Ship it | 375px mobile check; preview through `preview.ps1` (height grows and shrinks); package with `make-zip.ps1 -Folder tapering-calculator`; hand over upload steps; audit round; live check after upload. | Zip handed over, live page checked. |
 | **Extension: more medicines** (done in the repo 15 Dec 2026, v1.9) | Jeremy's request after phase 7 | Amitriptyline, nortriptyline, gabapentin and pregabalin presets with builder settings; doses split across the day; weekly reduction limit flag; guidance from bpac 2024 and NHS SPS. | Tests pass; zip handed over. |
 | **Extension: combined strengths** (done in the repo 15 Dec 2026, v2.0) | Jeremy said yes to combining strengths | A dose may use several tablet or capsule strengths with the fewest pieces; steps and all generators; sig, quantities, handout and note name every strength. | Tests pass; zip handed over. |
+| **Safety release** (done in the repo 16 Dec 2026, v2.1) | External audit of v1.5 | One medicine per taper; exact starting dose; largest cut with compounded fallback and accepted cautions; exact endpoints; step limit; stale results; handout names the medicine on every page; 0.125 mg. | Tests pass; zip handed over. |
 
 Phases 1–2 could ship on their own as a safe update before the bigger work.
 
