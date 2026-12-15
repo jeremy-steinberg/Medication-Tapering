@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v1.9 (15 Dec 2026): more medicines. Presets for amitriptyline and nortriptyline (25% of the current dose every 2 weeks at night, NHS SPS step sizes) and gabapentin and pregabalin (10% every 2 weeks, bpac 2024). "Build a taper" can now split the daily total across the day (once at night, twice or three times a day), as evenly as the capsules allow, dropping the midday then the morning dose only at the end, and can flag steps that cut more than a set amount a week (300 mg gabapentin, 50 mg pregabalin). New guidance section for gabapentin and pregabalin, TCA guidance, and sources. -->
 <!-- v1.8 (15 Dec 2026): polish and audit. Phone layout: dose, times a day and days sit side by side in each step (a step is about half as tall at 375 px). Audit fixes in the generators, found by testing thousands of random settings: a start dose that would need more than 10 tablets or capsules is refused with a message (it used to produce empty doses); the first step is never above the starting dose; no repeated or rising steps when rounding (linear and SSRI phases carry on from the dose actually given); a fixed-amount taper never goes below its last dose. Remove buttons name their step or product for screen readers; a shown clinical note hides when anything changes; "Total to Prescribe" (it can be mL); More Info updated. -->
 <!-- v1.7 (15 Dec 2026): outputs. The jsPDF download is replaced by a printable handout built in the page (date ranges, one row per step, strengths always named; optional patient notes, daily tick list on its own pages, and steroid sick-day advice from the ESE/ES 2024 guideline, ticked automatically for the steroid presets or method) and a clinical note to copy into the record (dates, sig, dispense quantities, steps, warnings). No external scripts: the page makes no network calls. -->
 <!-- v1.6 (15 Dec 2026): clinical content. "Build a taper" gains the prednisone/prednisolone taper from the ESE/Endocrine Society 2024 guideline (Table 4: weekly cuts above 20 mg, 2.5 mg then 1 mg cuts, 1 mg every 4 weeks from 5 mg, or hold at 5 mg). New "Clinical guidance and sources" section: antidepressant withdrawal vs relapse and what to do (chapter 46, NHS SPS); steroid withdrawal syndrome, morning cortisol, sick-day rules and adrenal crisis (ESE/ES 2024, read in full); sources with editions and dates; independent-tool notice. Choosing a medicine opens its guidance. -->
@@ -12,8 +13,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Medication Tapering Calculator (v1.8)</title>
-  <link rel="stylesheet" href="styles.css?v=1.8">
+  <title>Medication Tapering Calculator (v1.9)</title>
+  <link rel="stylesheet" href="styles.css?v=1.9">
 </head>
 <body>
 <div id="taperingCalculator">
@@ -25,8 +26,8 @@
   <div id="infoBar" hidden>
     <p>Welcome to the Medication Tapering Calculator. This tool is designed to assist doctors in creating tapering schedules when prescribing.</p>
     <p><strong>Products:</strong> list what will be dispensed. Tablets can be limited to whole tablets, halves or quarters; capsules are whole only; liquids are entered in mg/mL and measured to the step you choose (0.1 mL with a 1 mL oral syringe, for example); "other" covers compounded products, given in mg as labelled. With more than one product, each step picks its own, so a taper can move from a higher-strength tablet to a lower one, or on to a liquid for the last small doses.</p>
-    <p><strong>NZ products:</strong> optionally fill in the strengths and forms on the NZ market for prednisone, prednisolone oral liquid, citalopram, escitalopram, fluoxetine, paroxetine, sertraline or venlafaxine. Products are named by medicine, not brand. Each sets the splitting its data sheet supports and shows where the facts come from. Check them against the product dispensed, and remove strengths you won't use.</p>
-    <p><strong>Build a taper:</strong> optional. Suggests steps from the products entered: the chapter 46 SSRI taper, the ESE/Endocrine Society 2024 steroid taper, a percentage of the current dose, or the same amount each time. Clinical guidance and sources are at the bottom of the page.</p>
+    <p><strong>NZ products:</strong> optionally fill in the strengths and forms on the NZ market for prednisone, prednisolone oral liquid, citalopram, escitalopram, fluoxetine, paroxetine, sertraline, venlafaxine, amitriptyline, nortriptyline, gabapentin or pregabalin. Products are named by medicine, not brand. Each sets the splitting its data sheet supports and shows where the facts come from. Check them against the product dispensed, and remove strengths you won't use.</p>
+    <p><strong>Build a taper:</strong> optional. Suggests steps from the products entered: the chapter 46 SSRI taper, the ESE/Endocrine Society 2024 steroid taper, a percentage of the current dose, or the same amount each time, once a day or split across the day. Clinical guidance and sources are at the bottom of the page.</p>
     <p><strong>Dosing:</strong> the same dose a number of times a day, or different doses at set times of day. Doses are always entered in mg and are checked against the product chosen.</p>
     <p><strong>Handout and note:</strong> print a schedule for the patient with date ranges (and, if wanted, a daily tick list), or copy a note for the clinical record. The PDF download of earlier versions is replaced by printing ("Save as PDF" makes a file).</p>
     <p>Please ensure accurate input of medication strengths and dosages to generate a precise tapering plan. Remember, this calculator is a guide only.</p>
@@ -45,7 +46,7 @@
 
     <details id="builder" class="tc-builder">
       <summary>Build a taper from these products (optional)</summary>
-      <p class="tc-hint">Suggests once-a-day steps using only the doses the products above can give. The steps replace the taper schedule below, where every step can still be changed.</p>
+      <p class="tc-hint">Suggests steps using only the doses the products above can give. The steps replace the taper schedule below, where every step can still be changed.</p>
       <div class="tc-builder-fields" data-method="ssri">
         <div class="input-group"><label for="genMethod">Method:</label>
           <select id="genMethod" class="tc-select">
@@ -72,6 +73,14 @@
         <div class="input-group tc-gen-percentage"><label for="genStopBelow">Stop once the dose would fall below (mg):</label><input type="number" id="genStopBelow" inputmode="decimal" min="0" step="any"></div>
         <div class="input-group tc-gen-percentage tc-check"><label for="genAllowOther"><input type="checkbox" id="genAllowOther" checked> Below the smallest dose the products can give, carry on with a compounded product</label></div>
         <div class="input-group tc-gen-linear tc-gen-percentage"><label for="genEvery">Days at each dose:</label><input type="number" id="genEvery" inputmode="numeric" min="1" step="1"></div>
+        <div class="input-group tc-gen-linear tc-gen-percentage"><label for="genTimes">When taken:</label>
+          <select id="genTimes" class="tc-select">
+            <option value="once">Once a day</option>
+            <option value="night">Once a day at night</option>
+            <option value="bd">Twice a day (morning and night)</option>
+            <option value="tds">Three times a day (morning, midday and night)</option>
+          </select></div>
+        <div class="input-group tc-gen-linear tc-gen-percentage"><label for="genMaxPerWeek">Largest reduction a week (mg, optional; steps over it are flagged):</label><input type="number" id="genMaxPerWeek" inputmode="decimal" min="0" step="any"></div>
       </div>
       <p id="genEvidence" class="tc-hint"></p>
       <button type="button" id="genPreviewButton" class="tc-secondary">Preview taper</button>
@@ -146,6 +155,7 @@
         <li><strong>Withdrawal or relapse? Look at the timing (chapter 46).</strong> Withdrawal symptoms start within days of a missed dose or a reduction, peak within a week, and improve quickly when the dose goes back up. A new depressive episode comes on gradually, usually weeks after the taper, and improves slowly once treatment restarts. Anxiety, insomnia and low mood can be either.</li>
         <li><strong>If withdrawal symptoms appear:</strong> pause, or go back to the last dose that was comfortable and let things settle; then carry on with smaller reductions rather than just longer gaps (chapter 46; NHS Specialist Pharmacy Service). Don't treat withdrawal with another medicine that causes dependence or withdrawal (SPS).</li>
         <li><strong>Switching rather than stopping (chapter 46).</strong> While someone stays on another SSRI or SNRI, withdrawal problems are rare, but taper the one being stopped over 4 to 8 weeks.</li>
+        <li><strong>Amitriptyline and nortriptyline</strong> are not in Table 46-1. Taper by a percentage of the current dose every 2 to 4 weeks: 25 to 50% steps for people at low risk of withdrawal, 10 to 20% at intermediate risk and 5 to 10% at high risk (long use, past withdrawal symptoms), working each step out from the current dose (NHS SPS). Older people may need smaller steps (SPS), and frail or older adults may need months rather than weeks (NHS Scotland). Abrupt stopping after long use can cause nausea, headache and malaise (data sheets). The NZ tablets are not for splitting, so the presets stop after 10 mg; smaller doses need a compounded liquid. At the low doses used for pain or sleep, the same principles apply.</li>
         <li><strong>Venlafaxine</strong> is not in Table 46-1. Use "Percentage of the current dose" in "Build a taper"; the modified-release capsules can't be split, so doses below 37.5 mg need a compounded product.</li>
       </ul>
     </details>
@@ -163,6 +173,17 @@
       </ul>
     </details>
 
+    <details id="guideGabapentinoid" class="tc-guide">
+      <summary>Gabapentin and pregabalin</summary>
+      <p class="tc-hint">From bpac<sup>nz</sup> "Deprescribing gabapentinoids" (September 2024) and the NZ data sheets.</p>
+      <ul>
+        <li><strong>Rate.</strong> Reduce by 5 to 10% of the current total daily dose every 2 to 6 weeks, working each step out again from the current dose so the steps get smaller. Some people tolerate up to 25% a step; some need slower. A step should usually be no more than 300 mg of gabapentin, or 50 to 100 mg of pregabalin, in a week (bpac). The data sheets say to withdraw over at least a week; that is a minimum, not a target, after long use.</li>
+        <li><strong>Doses through the day.</strong> Gabapentin is taken three times a day, no more than 12 hours apart; pregabalin twice a day (data sheets). "Build a taper" splits the daily total across the day as evenly as the capsules allow, gives any extra to the night dose, and drops the midday and then the morning dose only when the total is too small to split. Each dose uses one capsule strength; edit the steps to mix strengths if that suits better.</li>
+        <li><strong>Withdrawal symptoms</strong> (anxiety, insomnia, nausea, pain, sweating) can come within 48 hours of stopping or a cut. Adjust the steps to what the person tolerates and hold the dose when needed; avoid going back up where possible, though a return to the previous dose for a while may be needed (bpac). There is no evidence for adding other medicines such as benzodiazepines to help (bpac).</li>
+        <li><strong>Support.</strong> Review regularly (in person, phone or portal), suggest a symptom diary, and consider more frequent dispensing (weekly or set days). For marked withdrawal, misuse or difficulty stopping, involve a pain or addiction medicine service (bpac).</li>
+      </ul>
+    </details>
+
     <details id="guideSources" class="tc-guide">
       <summary>Sources, versions and dates</summary>
       <ul>
@@ -171,9 +192,11 @@
         <li>Horowitz MA, Taylor DM. <em>The Maudsley Deprescribing Guidelines</em> (Wiley, 2024). Background for the percentage method.</li>
         <li>NHS Specialist Pharmacy Service. Implementing a process to deprescribe an antidepressant (read 15 Dec 2026). Pausing or going back a step.</li>
         <li>Beuschlein F, Else T, Bancos I, et al. ESE/Endocrine Society joint clinical practice guideline: diagnosis and therapy of glucocorticoid-induced adrenal insufficiency. <em>Eur J Endocrinol</em> 2024;190(5):G25; <em>J Clin Endocrinol Metab</em> 2024, doi:10.1210/clinem/dgae250 (read in full 15 Dec 2026). Steroid taper, testing and sick-day rules.</li>
-        <li>NZ product presets: Medsafe data sheets (read 12 and 15 Dec 2026). Strengths and splitting only; check the product dispensed.</li>
+        <li>bpac<sup>nz</sup>. Deprescribing gabapentinoids (20 September 2024; read 15 Dec 2026). Gabapentin and pregabalin rates and support.</li>
+        <li>NHS Specialist Pharmacy Service. Implementing a process to deprescribe an antidepressant (updated 2 Dec 2026; read 15 Dec 2026), and NHS Scotland Antidepressants: quality prescribing, standard reduction approaches (read 15 Dec 2026). Step sizes for amitriptyline and nortriptyline.</li>
+        <li>NZ product presets: Medsafe data sheets and Pharmac notices (read 12 and 15 Dec 2026). Strengths, splitting and dosing frequency only; check the product dispensed.</li>
       </ul>
-      <p class="tc-hint">An independent tool, not affiliated with or endorsed by Carlat Publishing, the European Society of Endocrinology, the Endocrine Society, the NHS or Medsafe. It suggests; the prescriber decides and can change every step.</p>
+      <p class="tc-hint">An independent tool, not affiliated with or endorsed by Carlat Publishing, the European Society of Endocrinology, the Endocrine Society, bpac<sup>nz</sup>, the NHS, Pharmac or Medsafe. It suggests; the prescriber decides and can change every step.</p>
     </details>
   </details>
 
@@ -181,7 +204,7 @@
 
   <div id="calc_source">
     <p>Calculator written by Dr Jeremy Steinberg, GP, Auckland, <a href="https://www.jackofallorgans.com/contact" target="_top">contact</a> for suggestions.</p>
-    <p>Medication Tapering Calculator v1.8, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
+    <p>Medication Tapering Calculator v1.9, revised 15 Dec 2026. What you enter stays in this browser: nothing is sent or stored.</p>
   </div>
 </div>
 
@@ -249,10 +272,10 @@
   </div>
 </template>
 
-<script src="taper-engine.js?v=1.8"></script>
-<script src="products.js?v=1.8"></script>
-<script src="generators.js?v=1.8"></script>
-<script src="app.js?v=1.8"></script>
-<script src="frame-height.js?v=1.8"></script>
+<script src="taper-engine.js?v=1.9"></script>
+<script src="products.js?v=1.9"></script>
+<script src="generators.js?v=1.9"></script>
+<script src="app.js?v=1.9"></script>
+<script src="frame-height.js?v=1.9"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.8: taper generators (pure functions, no DOM).
+// Medication Tapering Calculator v1.9: taper generators (pure functions, no DOM).
 // Each generator suggests once-a-day steps from the products entered; the page puts them in the
 // taper table, where everything stays editable and is checked again like any hand-made step.
 //
@@ -12,7 +12,8 @@
 //                     guideline on glucocorticoid-induced adrenal insufficiency, Table 4
 //
 // Each returns { steps: [{ productId, dose, frequency: 1, duration }], notes: [...], needOther,
-// error }. needOther lists step indexes that no product entered can give; the page then adds an
+// error }. linear and percentage also take o.times (e.g. ["morning", "night"]): the doses are then
+// daily totals split across those times, and each step gains pairs: [{ dose, time }] (see divide). needOther lists step indexes that no product entered can give; the page then adds an
 // "other" product (liquid or compounded, arranged with a pharmacy) for them.
 (function (root) {
   "use strict";
@@ -46,8 +47,21 @@
   // Units of a dose, for preferring fewer tablets. A liquid dose counts as one.
   const unitsFor = (dose, p) => (p.type === "liquid" ? 1 : r6(dose / p.strength));
 
-  // Candidate doses near `target` from every usable product: [{ dose, productId, units }].
-  function candidates(target, products) {
+  // lim: { cap (most tablets or capsules in a day's total), slots (doses a day it is split into) }.
+  const ONCE = { cap: MAX_UNITS, slots: 1 };
+  // How unevenly a daily total splits into `slots` doses of whole units: 0 if evenly, else the gap
+  // between the largest and smallest dose as a fraction of an even dose (so 500/500/600 beats
+  // 400/400/800); 10 if there are too few units for a dose at every time (one would be dropped).
+  function splitPenalty(dose, p, slots) {
+    if (slots <= 1) return 0;
+    const u = unitOf(p);
+    const k = Math.round(r6(dose / u));
+    return k < slots ? 10 : k % slots ? u / (dose / slots) : 0;
+  }
+  const cand = (dose, p, lim) => ({ dose, productId: p.id, units: unitsFor(dose, p), pen: splitPenalty(dose, p, lim.slots) });
+
+  // Candidate doses near `target` from every usable product: [{ dose, productId, units, pen }].
+  function candidates(target, products, lim = ONCE) {
     const out = [];
     for (const p of usable(products)) {
       const u = unitOf(p);
@@ -55,8 +69,8 @@
       for (const n of [Math.floor(k + EPS), Math.ceil(k - EPS)]) {
         if (n < 1) continue;
         const dose = r6(n * u);
-        if (p.type !== "liquid" && unitsFor(dose, p) > MAX_UNITS + EPS) continue;
-        out.push({ dose, productId: p.id, units: unitsFor(dose, p) });
+        if (p.type !== "liquid" && unitsFor(dose, p) > lim.cap + EPS) continue;
+        out.push(cand(dose, p, lim));
       }
     }
     return out;
@@ -66,24 +80,25 @@
   const SOLID_TOLERANCE = 0.1; // a tablet dose up to 10% above the target beats a liquid dose
   const isSolid = (x, products) => products.find(p => p.id === x.productId).type !== "liquid";
 
-  // Best product for an exact dose: tablets or capsules first, fewest units, then list order.
-  function exact(dose, products) {
-    const c = candidates(dose, products).filter(x => Math.abs(x.dose - dose) < EPS);
-    c.sort((a, b) => (isSolid(b, products) - isSolid(a, products)) || a.units - b.units);
+  // Best product for an exact dose: tablets or capsules first, then (for split doses) the one that
+  // splits most evenly, then fewest units, then list order.
+  function exact(dose, products, lim = ONCE) {
+    const c = candidates(dose, products, lim).filter(x => Math.abs(x.dose - dose) < EPS);
+    c.sort((a, b) => (isSolid(b, products) - isSolid(a, products)) || a.pen - b.pen || a.units - b.units);
     return c[0] || null;
   }
 
   // The deliverable dose nearest to target that is below `below` (strictly). A tie goes to the
   // larger dose (the smaller cut). null if there is none.
-  function nearestBelow(target, below, products) {
-    const c = candidates(target, products).filter(x => x.dose < below - EPS);
+  function nearestBelow(target, below, products, lim = ONCE) {
+    const c = candidates(target, products, lim).filter(x => x.dose < below - EPS);
     // also consider the next lower doses when rounding up hit the ceiling
     if (!c.length && Number.isFinite(below)) {
       for (const p of usable(products)) {
         const u = unitOf(p);
         const n = Math.ceil(r6(below / u) - EPS) - 1;
         const dose = r6(n * u);
-        if (n >= 1 && (p.type === "liquid" || unitsFor(dose, p) <= MAX_UNITS + EPS)) c.push({ dose, productId: p.id, units: unitsFor(dose, p) });
+        if (n >= 1 && (p.type === "liquid" || unitsFor(dose, p) <= lim.cap + EPS)) c.push(cand(dose, p, lim));
       }
     }
     if (!c.length) return null;
@@ -93,17 +108,68 @@
       const rel = Math.abs(x.dose - target) / target;
       return isSolid(x, products) && x.dose >= target - EPS && rel <= SOLID_TOLERANCE + EPS ? rel - 1 : rel;
     };
-    c.sort((a, b) => score(a) - score(b) || b.dose - a.dose || a.units - b.units);
+    c.sort((a, b) => score(a) - score(b) || b.dose - a.dose || a.pen - b.pen || a.units - b.units);
     return c[0];
   }
 
   // The best dose for a step: exactly the target if a product gives it, else the nearest dose
   // below the previous step (never a rise, never more than 10 tablets or capsules).
-  const pickBelow = (target, prev, products) =>
-    (target < prev - EPS && exact(target, products)) || nearestBelow(target, prev, products);
+  const pickBelow = (target, prev, products, lim = ONCE) =>
+    (target < prev - EPS && exact(target, products, lim)) || nearestBelow(target, prev, products, lim);
   // The first step may not be above the starting dose.
   const firstPrev = start => r6(start) + 2 * EPS;
-  const cantStart = start => `${fmt(start)} mg can't be given with these products in 10 tablets or capsules or fewer. Add a higher strength (or a liquid).`;
+  const cantStart = start => `${fmt(start)} mg can't be given with these products in 10 tablets or capsules or fewer a dose. Add a higher strength (or a liquid).`;
+
+  // ---- Doses split across the day (linear and percentage, o.times) ----
+  // The generators work on the daily total; a total of n times as many units is allowed, since
+  // each of the n doses may have up to 10. divide() then shares each step's units out: as evenly as
+  // possible, any extra unit to the night dose first, then the morning, then the middle of the day.
+  // When the total is fewer units than doses, a dose is dropped (the middle of the day first, then
+  // the morning), so the end of a taper goes to twice a day and then once a day at night.
+  const TIME_ORDER = ["morning", "midday", "evening", "night"];
+  const timesOf = o => (Array.isArray(o.times) && o.times.length ? o.times.slice().sort((a, b) => TIME_ORDER.indexOf(a) - TIME_ORDER.indexOf(b)) : null);
+  const limOf = o => { const n = timesOf(o) ? timesOf(o).length : 1; return { cap: MAX_UNITS * n, slots: n }; };
+  // Extra units go to these slots first: the last time (night), then the first, then the rest.
+  const priority = n => (n === 1 ? [0] : [n - 1, 0, ...Array.from({ length: n - 2 }, (_, i) => i + 1)]);
+
+  function splitDose(dose, p, times) {
+    if (!p) return [{ dose, time: times[times.length - 1] }]; // an "other" product: once a day, last time
+    const u = unitOf(p);
+    const k = Math.round(r6(dose / u));
+    const n = times.length;
+    const counts = new Array(n).fill(Math.floor(k / n));
+    for (const i of priority(n).slice(0, k % n)) counts[i]++;
+    return times.map((time, i) => ({ dose: r6(counts[i] * u), time })).filter(x => x.dose > EPS);
+  }
+
+  function divide(result, o) {
+    const times = timesOf(o);
+    if (!times || result.error) return result;
+    let dropped = false;
+    for (const s of result.steps) {
+      const p = s.productId === null ? null : o.products.find(x => x.id === s.productId);
+      s.pairs = splitDose(s.dose, p, times);
+      if (p && s.pairs.length < times.length) dropped = true;
+    }
+    if (times.length > 1) {
+      result.notes.push(`Each dose is the daily total split across ${times.length === 2 ? "two" : times.length === 3 ? "three" : times.length} doses (${times.join(", ")}), as evenly as the products allow; any extra goes to the night dose first.${dropped ? " Once the daily total is too small to split, a dose is dropped (the middle of the day first, then the morning), so the taper ends on one dose at night." : ""}`);
+      if (result.steps.some(s => s.productId === null)) result.notes.push("Doses for the \"Other\" product are put once a day at night: change this if it should be split.");
+    }
+    return result;
+  }
+
+  // A note when a step cuts more than o.maxPerWeek mg a week (e.g. 300 mg gabapentin, bpac 2024).
+  function weeklyLimit(result, o) {
+    if (result.error || !(isNum(o.maxPerWeek) && o.maxPerWeek > 0)) return result;
+    const over = [];
+    for (let i = 1; i < result.steps.length; i++) {
+      const a = result.steps[i - 1];
+      const perWeek = (a.dose - result.steps[i].dose) * 7 / Math.max(7, a.duration);
+      if (perWeek > o.maxPerWeek + EPS) over.push(i + 1);
+    }
+    if (over.length) result.notes.push(`Step${over.length > 1 ? "s" : ""} ${over.join(", ")} cut${over.length > 1 ? "" : "s"} more than ${fmt(o.maxPerWeek)} mg a week, the largest reduction set. Use a smaller percentage or more days at each dose, or accept it.`);
+    return result;
+  }
 
   function checkCommon(o, needed) {
     for (const [k, label] of needed) {
@@ -114,8 +180,13 @@
   }
 
   // ---- Fixed amount ----
-  // o: { products, start, step, every (days), end (lowest dose given before stopping) }
+  // o: { products, start, step, every (days), end (lowest dose given before stopping),
+  //      times? (doses split across these times of day), maxPerWeek? (note larger weekly cuts) }
   function linear(o) {
+    return weeklyLimit(divide(linearDaily(o), o), o);
+  }
+  function linearDaily(o) {
+    const lim = limOf(o);
     const err = checkCommon(o, [["start", "starting dose"], ["step", "reduction"], ["every", "days at each dose"], ["end", "last dose"]]);
     if (err) return { steps: [], notes: [], needOther: [], error: err };
     if (o.end > o.start + EPS) return { steps: [], notes: [], needOther: [], error: "The last dose must not be above the starting dose." };
@@ -124,7 +195,7 @@
     let target = o.start;
     let prev = firstPrev(o.start);
     while (target >= o.end - EPS && steps.length < MAX_STEPS) {
-      const pick = pickBelow(target, prev, o.products);
+      const pick = pickBelow(target, prev, o.products, lim);
       if (!pick) {
         if (!steps.length) return { steps: [], notes: [], needOther: [], error: cantStart(o.start) };
         break;
@@ -143,8 +214,13 @@
   // o: { products, start, percent (e.g. 10), every (days), stopBelow (stop once the next dose
   //      would be below this), linearTo?, linearStep? (optional linear phase first),
   //      allowOther? (below what the products can give, carry on with doses for an "other",
-  //      compounded product, rounded to 2 significant figures, at least 0.1 mg) }
+  //      compounded product, rounded to 2 significant figures, at least 0.1 mg),
+  //      times?, maxPerWeek? (as for linear) }
   function percentage(o) {
+    return weeklyLimit(divide(percentageDaily(o), o), o);
+  }
+  function percentageDaily(o) {
+    const lim = limOf(o);
     const err = checkCommon(o, [["start", "starting dose"], ["percent", "percentage"], ["every", "days at each dose"], ["stopBelow", "dose to stop below"]]);
     if (err) return { steps: [], notes: [], needOther: [], error: err };
     if (o.percent >= 100) return { steps: [], notes: [], needOther: [], error: "The percentage must be less than 100." };
@@ -153,7 +229,7 @@
     const needOther = [];
     let prev = firstPrev(o.start);
     const push = (target) => {
-      let pick = (target < prev - EPS && exact(target, o.products)) || nearestBelow(target, prev, o.products);
+      let pick = (target < prev - EPS && exact(target, o.products, lim)) || nearestBelow(target, prev, o.products, lim);
       if (o.allowOther && steps.length) {
         // Below the smallest dose any product can give, a compounded product takes over.
         const own = r6(Math.max(0.1, Number(target.toPrecision(2))));
@@ -326,7 +402,7 @@
     return { steps, notes, needOther: [], error: steps.length ? null : "No step could be made with these products." };
   }
 
-  const api = { TABLE_46_1, STEROID_BANDS, linear, percentage, ssri, steroid, nearestBelow, exact };
+  const api = { TABLE_46_1, STEROID_BANDS, linear, percentage, ssri, steroid, nearestBelow, exact, splitDose };
   root.TaperGenerators = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

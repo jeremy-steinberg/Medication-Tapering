@@ -274,7 +274,7 @@
     ok(/take 10 mg a day/.test(h.textContent) && /call 111/.test(h.textContent), "sick-day advice");
     const ticks = Array.from(h.querySelectorAll(".tc-h-ticktable tbody tr")).map(tr => tr.cells[0].textContent);
     eq(ticks, ["27-02-2027", "28-02-2027", "01-03-2027", "02-03-2027", "03-03-2027"], "one line a day across the month end");
-    ok(/v1\.8 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
+    ok(/v1\.9 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
   });
 
   await test("Clinical note: copied, shown, and includes dates, sig, dispense and steps", async () => {
@@ -405,6 +405,38 @@
     ok(/^Take 1 × 150 mg capsule \(150 mg, Venlafaxine XR\)|^Take 1 capsule \(150 mg\)/.test(out().sig), "sig starts at 150 mg");
   });
 
+  await test("Gabapentin preset (v1.9): three times a day, applied in the set-times style", () => {
+    choose($("#presetSelect"), "gabapentin"); click("#addPresetButton");
+    eq([$("#genMethod").value, $("#genTimes").value, $("#genMaxPerWeek").value, $("#genPercent").value, $("#genEvery").value, $("#genStopBelow").value, $("#genAllowOther").checked],
+      ["percentage", "tds", "300", "10", "14", "100", false], "builder set from the preset");
+    ok($("#guidance").open && $("#guideGabapentinoid").open && !$("#guideAntidepressant").open, "gabapentinoid guidance opened");
+    ok(/bpac/.test($("#guideGabapentinoid").textContent) && /300 mg/.test($("#guideGabapentinoid").textContent), "guidance names bpac and the weekly limit");
+    type($("#genStart"), 900); click("#genPreviewButton");
+    ok(/morning 1 × 300 mg capsule/.test($("#genPreview tbody tr").textContent), "preview shows the split: " + $("#genPreview tbody tr").textContent);
+    click("#genApplyButton");
+    ok($("#formMessages").hidden, "no problems");
+    eq($("#dosingStyle").value, "times", "set-times style");
+    eq(steps()[0].querySelectorAll(".doseTimePair").length, 3, "three doses on day 1");
+    eq(steps()[steps().length - 1].querySelectorAll(".doseTimePair").length, 1, "one dose at the end");
+    ok(/^Take 1 × 300 mg capsule \(300 mg\) in the morning and 1 × 300 mg capsule \(300 mg\) at midday and 1 × 300 mg capsule \(300 mg\) at night for 14 days/.test(out().sig), "sig: " + out().sig.slice(0, 120));
+  });
+
+  await test("Pregabalin then venlafaxine: the second preset resets the builder", () => {
+    choose($("#presetSelect"), "pregabalin"); click("#addPresetButton");
+    eq([$("#genTimes").value, $("#genMaxPerWeek").value], ["bd", "50"], "pregabalin twice a day");
+    choose($("#presetSelect"), "venlafaxine"); click("#addPresetButton");
+    eq([$("#genTimes").value, $("#genMaxPerWeek").value, $("#genPercent").value, $("#genAllowOther").checked], ["once", "", "10", true], "venlafaxine back to the defaults");
+  });
+
+  await test("Nortriptyline preset: once at night, antidepressant guidance with TCA advice", () => {
+    choose($("#presetSelect"), "nortriptyline"); click("#addPresetButton");
+    eq([$("#genTimes").value, $("#genPercent").value], ["night", "25"], "at night, 25%");
+    ok($("#guideAntidepressant").open && /nortriptyline/i.test($("#guideAntidepressant").textContent), "TCA guidance");
+    type($("#genStart"), 50); click("#genPreviewButton"); click("#genApplyButton");
+    ok($("#formMessages").hidden, "no problems");
+    ok(/^Take 2 × 25 mg tablets \(50 mg\) at night for 14 days/.test(out().sig), "sig: " + out().sig.slice(0, 80));
+  });
+
   await test("Steroid taper: prednisone preset picks the ESE/ES method and opens the steroid guidance", () => {
     ok(!$("#guidance").open, "guidance closed when the page opens");
     choose($("#presetSelect"), "prednisone"); click("#addPresetButton");
@@ -451,8 +483,8 @@
     const d = new Date();
     const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     eq($("#startDatePicker").value, iso, "start date");
-    ok(/\(v1\.8\)/.test(D.title), "title version");
-    ok(/v1\.8, revised/.test($("#calc_source").textContent), "footer version");
+    ok(/\(v1\.9\)/.test(D.title), "title version");
+    ok(/v1\.9, revised/.test($("#calc_source").textContent), "footer version");
   });
 
   const failed = results.filter(r => !r.ok);
