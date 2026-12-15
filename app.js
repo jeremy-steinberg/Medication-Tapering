@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.8: page logic (products, steps, results, handout, clinical note).
+// Medication Tapering Calculator v1.9: page logic (products, steps, results, handout, clinical note).
 // Calculations are in taper-engine.js. Nothing entered leaves the browser.
 (function () {
   "use strict";
@@ -135,7 +135,7 @@
     }
     refreshProducts();
     if (G && G.TABLE_46_1[preset.id]) { $("#genMethod").value = "ssri"; showMethod(); $("#genDrug").value = preset.id; showDrug(); }
-    else if (preset.id === "venlafaxine") { $("#genMethod").value = "percentage"; showMethod(); }
+    else if (preset.builder) setBuilder(preset.builder);
     else if (preset.id === "prednisone" || preset.id === "prednisolone-liquid") { $("#genMethod").value = "steroid"; showMethod(); $("#includeSickDay").checked = true; }
     openGuidance(preset.id);
   }
@@ -203,12 +203,30 @@
 
   // ---- Build a taper (generators.js) ----
 
+  // "When taken" in the builder: the times of day the daily total is split across.
+  const TIMES = { once: null, night: ["night"], bd: ["morning", "night"], tds: ["morning", "midday", "night"] };
+  const TIME_NAMES = { morning: "Morning", midday: "Midday", evening: "Evening", night: "Night" };
+  // A preset's builder settings (products.js), over the page's defaults so nothing is left over
+  // from the medicine chosen before.
+  const BUILDER_DEFAULTS = { percent: 10, every: "", stopBelow: "", allowOther: true, times: "once", maxPerWeek: "" };
+  function setBuilder(b) {
+    $("#genMethod").value = b.method;
+    showMethod();
+    const v = Object.assign({}, BUILDER_DEFAULTS, b);
+    $("#genPercent").value = String(v.percent);
+    $("#genEvery").value = String(v.every);
+    $("#genStopBelow").value = String(v.stopBelow);
+    $("#genAllowOther").checked = !!v.allowOther;
+    $("#genTimes").value = v.times;
+    $("#genMaxPerWeek").value = String(v.maxPerWeek);
+  }
+
   const G = window.TaperGenerators;
   let built = null; // the last preview: { result, products } or null
 
   const EVIDENCE = {
     ssri: "Aiken, Difficult to Treat Depression (Carlat), chapter 46: linear reductions to the minimum effective dose, where relapse is the main risk, then hyperbolic steps from Table 46-1 (based on serotonin transporter occupancy, after Horowitz and Taylor, Lancet Psychiatry 2019) for withdrawal. One month at the first tapering dose, then at least 2 weeks at each dose; if withdrawal symptoms appear, go back to the last comfortable dose and use smaller steps.",
-    percentage: "Hyperbolic taper: each cut is a percentage of the current dose, so the steps get smaller as the dose falls (Horowitz and Taylor, Lancet Psychiatry 2019; Maudsley Deprescribing Guidelines 2024). For antidepressants, around 10% of the current dose every 2 to 4 weeks is a common starting point, adjusted to how the person feels.",
+    percentage: "Hyperbolic taper: each cut is a percentage of the current dose, so the steps get smaller as the dose falls (Horowitz and Taylor, Lancet Psychiatry 2019; Maudsley Deprescribing Guidelines 2024). For antidepressants, around 10% of the current dose every 2 to 4 weeks is a common starting point, adjusted to how the person feels; for gabapentin and pregabalin, 5 to 10% every 2 to 6 weeks (bpac 2024). \"When taken\" splits each day's total across the day.",
     linear: "The same reduction each time. Check the guidance for the medicine about the rate, particularly near the end of the taper.",
     steroid: "ESE/Endocrine Society 2024 guideline on glucocorticoid-induced adrenal insufficiency, Table 4: faster, larger cuts at high doses, slower and smaller as the dose nears the physiological range (4 to 6 mg prednisone), where adrenal insufficiency becomes possible. Taper only once the underlying condition is controlled; after less than 3 to 4 weeks of treatment no taper is needed. Prednisone and prednisolone are dosed the same. See \"Steroids: adrenal insufficiency and sick days\" below."
   };
@@ -242,14 +260,16 @@
       return { method, products, drug: $("#genDrug").value, start: genNum("#genStart"), linearStep: genNum("#genLinearStep"),
         linearEvery: genNum("#genLinearEvery"), tailEvery: genNum("#genTailEvery") };
     }
+    const times = TIMES[$("#genTimes").value] || null;
+    const maxPerWeek = genNum("#genMaxPerWeek");
     if (method === "percentage") {
-      return { method, products, start: genNum("#genStart"), percent: genNum("#genPercent"), every: genNum("#genEvery"), stopBelow: genNum("#genStopBelow"), allowOther: $("#genAllowOther").checked };
+      return { method, products, start: genNum("#genStart"), percent: genNum("#genPercent"), every: genNum("#genEvery"), stopBelow: genNum("#genStopBelow"), allowOther: $("#genAllowOther").checked, times, maxPerWeek };
     }
     if (method === "steroid") {
       return { method, products, start: genNum("#genStart"), stepAbove40: genNum("#genStepAbove40"), every10to20: genNum("#genEvery10to20"),
         every5to10: genNum("#genEvery5to10"), below5: $("#genBelow5").value };
     }
-    return { method, products, start: genNum("#genStart"), step: genNum("#genStep"), every: genNum("#genEvery"), end: genNum("#genEnd") };
+    return { method, products, start: genNum("#genStart"), step: genNum("#genStep"), every: genNum("#genEvery"), end: genNum("#genEnd"), times, maxPerWeek };
   }
 
   const OTHER_LABEL = "Liquid or compounded product from a pharmacy";
@@ -278,8 +298,10 @@
       const tr = document.createElement("tr");
       const p = plan.products.find(x => x.id === s.productId);
       // "Product 2: 1½ × 50 mg tablets" (the mg are in their own column)
-      const amount = p ? (E.scheduleDosage(s.dose, p).match(/\((.*)\)$/) || [])[1] : null;
-      const what = p ? `${names[s.productId].split(":")[0]}: ${amount || "as labelled"}` : `Other: ${OTHER_LABEL.toLowerCase()} (added when used)`;
+      const amountOf = d => (p ? (E.scheduleDosage(d, p).match(/\((.*)\)$/) || [])[1] : null) || "as labelled";
+      // Split doses: "Product 3: morning 2 × 100 mg capsules (200 mg), night ..."
+      const amount = s.pairs ? s.pairs.map(x => `${TIME_NAMES[x.time].toLowerCase()} ${amountOf(x.dose)}${p ? ` (${E.formatNumber(x.dose)} mg)` : ` ${E.formatNumber(x.dose)} mg`}`).join(", ") : amountOf(s.dose);
+      const what = p ? `${names[s.productId].split(":")[0]}: ${amount}` : `Other: ${OTHER_LABEL.toLowerCase()} (added when used)${s.pairs ? `, ${amount}` : ""}`;
       for (const text of [String(i + 1), E.formatNumber(s.dose), what, String(s.duration)]) {
         const td = document.createElement("td");
         td.textContent = text;
@@ -300,7 +322,8 @@
     $("#genPreview").hidden = false;
   }
 
-  // Puts the previewed steps in the taper schedule (once a day, same-dose style).
+  // Puts the previewed steps in the taper schedule: the same-dose style, once a day, or the
+  // set-times style when the doses are split across the day.
   function applyTaper() {
     if (!built) return;
     let otherId = null;
@@ -308,7 +331,8 @@
       const existing = productEls().find(el => readProduct(el).type === "other" && readProduct(el).label === OTHER_LABEL);
       otherId = (existing || addProduct({ type: "other", label: OTHER_LABEL })).dataset.id;
     }
-    $("#dosingStyle").value = "perDay";
+    const split = built.steps.some(s => s.pairs);
+    $("#dosingStyle").value = split ? "times" : "perDay";
     showStyle();
     for (const el of stepEls()) el.remove();
     for (const s of built.steps) {
@@ -317,6 +341,14 @@
       el.querySelector(":scope > .tc-perday .tc-dose").value = String(s.dose);
       el.querySelector(".tc-frequency").value = "1";
       el.querySelector(".tc-duration").value = String(s.duration);
+      if (split) {
+        for (const pair of el.querySelectorAll(".doseTimePair")) pair.remove();
+        for (const x of s.pairs || [{ dose: s.dose, time: "night" }]) {
+          const pair = addPair(el);
+          pair.querySelector(".tc-dose").value = String(x.dose);
+          pair.querySelector(".tc-time").value = x.time;
+        }
+      }
     }
     renumberSteps();
     hidePreview();
@@ -328,7 +360,7 @@
 
   // Opens the guidance that fits the medicine just chosen (and the panel around it).
   function openGuidance(presetId) {
-    const id = /pred/.test(presetId) ? "#guideSteroid" : presetId ? "#guideAntidepressant" : null;
+    const id = /pred/.test(presetId) ? "#guideSteroid" : /gabapentin|pregabalin/.test(presetId) ? "#guideGabapentinoid" : presetId ? "#guideAntidepressant" : null;
     if (!id) return;
     $("#guidance").open = true;
     $(id).open = true;

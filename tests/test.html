@@ -265,7 +265,7 @@
       expectEq(E.validate({ style: "perDay", products, steps: [] }).map(x => x.message), ["Add at least one taper step."], p.id);
       ok(p.note && p.source && p.name, `${p.id} has name, note and source`);
     }
-    expectEq(PRESETS.map(p => p.id), ["prednisone", "prednisolone-liquid", "citalopram", "escitalopram", "fluoxetine", "paroxetine", "sertraline", "venlafaxine"]);
+    expectEq(PRESETS.map(p => p.id), ["prednisone", "prednisolone-liquid", "citalopram", "escitalopram", "fluoxetine", "paroxetine", "sertraline", "venlafaxine", "amitriptyline", "nortriptyline", "gabapentin", "pregabalin"]);
   });
   test("Presets: products are named by medicine, not brand (v1.5)", () => {
     const brands = /Apo|Redipred|Celapram|Ipca|Arrow|Fluox |Loxamine|Setrona|Enlafax|Efexor/;
@@ -282,6 +282,18 @@
     expectEq(get("fluoxetine").map(x => [x.type, x.split]), [["capsule", undefined], ["tablet", 2]], "fluoxetine capsule whole, dispersible halves");
     expectEq(get("sertraline").map(x => [x.strength, x.split]), [[100,1],[50,2]], "sertraline");
     expectEq(get("venlafaxine").map(x => [x.type, x.strength]), [["capsule",150],["capsule",75],["capsule",37.5]], "venlafaxine modified-release capsules, whole");
+    expectEq(get("amitriptyline").map(x => [x.strength, x.split]), [[50,1],[25,1],[10,1]], "amitriptyline whole tablets (not scored)");
+    expectEq(get("nortriptyline").map(x => [x.strength, x.split]), [[25,1],[10,1]], "nortriptyline whole (score line not for breaking)");
+    expectEq(get("gabapentin").map(x => [x.type, x.strength]), [["capsule",400],["capsule",300],["capsule",100]], "gabapentin capsules");
+    expectEq(get("pregabalin").map(x => [x.type, x.strength]), [["capsule",300],["capsule",150],["capsule",75],["capsule",25]], "pregabalin capsules");
+  });
+  test("Presets: builder settings (v1.9)", () => {
+    const b = id => PRESETS.find(p => p.id === id).builder;
+    expectEq([b("gabapentin").times, b("gabapentin").maxPerWeek, b("gabapentin").percent, b("gabapentin").every], ["tds", 300, 10, 14], "gabapentin: three times a day, 300 mg a week at most, 10% every 2 weeks");
+    expectEq([b("pregabalin").times, b("pregabalin").maxPerWeek, b("pregabalin").stopBelow], ["bd", 50, 25], "pregabalin: twice a day");
+    expectEq([b("amitriptyline").times, b("amitriptyline").percent, b("nortriptyline").times], ["night", 25, "night"], "TCAs at night, 25%");
+    expectEq(b("venlafaxine"), { method: "percentage" }, "venlafaxine: page defaults");
+    for (const p of PRESETS) if (p.builder) ok(["linear", "percentage", "ssri", "steroid"].includes(p.builder.method), `${p.id} names a real method`);
   });
   test("Presets: a prednisone taper from 40 mg to 1 mg can be given with the whole tablets", () => {
     const products = PRESETS.find(p => p.id === "prednisone").products.map((x, i) => ({ id: `p${i}`, ...x }));
@@ -471,6 +483,65 @@
     ok(/^Medication taper: 29 days, 04-01-2027 to 01-02-2027\./.test(note), "default name and dates");
     ok(/2\. 18-01-2027 to 31-01-2027 \(14 days\), 10 mg a day: ½ of a 20 mg tablet \(10 mg, Fluoxetine dispersible\) once a day/.test(note), "step with product name");
     ok(/Notes:\n- .*higher/.test(note), "rise between steps noted");
+  });
+
+  // ---- Doses split across the day (v1.9) ----
+  const GABA = [{ id: "g400", type: "capsule", strength: 400 }, { id: "g300", type: "capsule", strength: 300 }, { id: "g100", type: "capsule", strength: 100 }];
+  const PREG = [{ id: "p300", type: "capsule", strength: 300 }, { id: "p150", type: "capsule", strength: 150 }, { id: "p75", type: "capsule", strength: 75 }, { id: "p25", type: "capsule", strength: 25 }];
+  const TDS = ["morning", "midday", "night"];
+  const pairsText = s => s.pairs.map(x => `${x.time[0]}${x.dose}`).join(" ");
+  test("splitDose: as even as whole units allow, extra to night then morning, drop midday then morning", () => {
+    const c100 = GABA[2];
+    expectEq(G.splitDose(900, c100, TDS), [{ dose: 300, time: "morning" }, { dose: 300, time: "midday" }, { dose: 300, time: "night" }]);
+    expectEq(G.splitDose(800, c100, TDS).map(x => x.dose), [300, 200, 300], "two extra: night then morning");
+    expectEq(G.splitDose(700, c100, TDS).map(x => x.dose), [200, 200, 300], "one extra: night");
+    expectEq(G.splitDose(200, c100, TDS).map(x => x.time), ["morning", "night"], "midday dropped first");
+    expectEq(G.splitDose(100, c100, TDS), [{ dose: 100, time: "night" }], "then morning");
+    expectEq(G.splitDose(5, null, TDS), [{ dose: 5, time: "night" }], "an 'other' product: once, at night");
+  });
+  test("Gabapentin 1800 mg tds, 10% every 2 weeks: even splits, every dose deliverable, ends on 100 mg at night", () => {
+    const r = G.percentage({ products: GABA, start: 1800, percent: 10, every: 14, stopBelow: 100, times: TDS, maxPerWeek: 300 });
+    expectEq(r.error, null);
+    expectEq(doses(r), [1800, 1700, 1600, 1500, 1400, 1300, 1200, 1100, 1000, 900, 800, 700, 600, 500, 400, 300, 200, 100]);
+    expectEq(r.steps.slice(0, 3).map(pairsText), ["m600 m600 n600", "m600 m500 n600", "m500 m500 n600"], "1600 is 500/500/600, not 400/400/800");
+    expectEq(r.steps.slice(-3).map(pairsText), ["m100 m100 n100", "m100 n100", "n100"]);
+    for (const s of r.steps) {
+      expectEq(s.pairs.reduce((a, x) => a + x.dose, 0), s.dose, "pairs add up to the daily total");
+      const p = GABA.find(x => x.id === s.productId);
+      for (const x of s.pairs) ok(Math.abs(x.dose / p.strength - Math.round(x.dose / p.strength)) < 1e-9 && x.dose / p.strength <= 10, "whole capsules, 10 or fewer a dose");
+      ok(Math.max(...s.pairs.map(x => x.dose)) - Math.min(...s.pairs.map(x => x.dose)) <= p.strength, "doses differ by at most one capsule");
+    }
+    ok(r.notes.some(n => /split across three doses/.test(n) && /dose is dropped/.test(n)), "splitting explained");
+    ok(!r.notes.some(n => /a week, the largest reduction/.test(n)), "no step over 300 mg a week");
+    // The steps make a valid plan in the set-times style.
+    const plan = { style: "times", products: GABA, steps: r.steps.map(s => ({ productId: s.productId, duration: s.duration, pairs: s.pairs })) };
+    expectEq(E.validate(plan), []);
+    ok(/^Take 2 × 300 mg capsules \(600 mg\) in the morning/.test(E.calculate(plan).sig), "sig: " + E.calculate(plan).sig.slice(0, 80));
+  });
+  test("Pregabalin 300 mg bd: 150 + 150, not 300 at night; weekly limit flags big cuts", () => {
+    const r = G.percentage({ products: PREG, start: 300, percent: 10, every: 14, stopBelow: 25, times: ["night", "morning"], maxPerWeek: 50 });
+    expectEq(pairsText(r.steps[0]), "m150 n150", "times sorted morning first; evenly split");
+    expectEq(pairsText(r.steps[r.steps.length - 1]), "n25");
+    const fast = G.percentage({ products: GABA, start: 3600, percent: 25, every: 7, stopBelow: 100, times: TDS, maxPerWeek: 300 });
+    ok(fast.notes.some(n => /^Steps 2, 3, 4, 5 cut more than 300 mg a week/.test(n)), "flagged: " + fast.notes.join(" | "));
+    const once = G.percentage({ products: GABA, start: 900, percent: 10, every: 14, stopBelow: 100 });
+    ok(once.steps.every(s => !s.pairs), "no times, no pairs: once-a-day steps as before");
+  });
+  test("A tds start needing more than 10 capsules a dose is refused; 30 a day is fine", () => {
+    const only100 = [GABA[2]];
+    expectEq(G.percentage({ products: only100, start: 3000, percent: 10, every: 14, stopBelow: 100, times: TDS }).steps[0].dose, 3000, "10 + 10 + 10");
+    ok(/10 tablets or capsules or fewer a dose/.test(G.percentage({ products: only100, start: 3600, percent: 10, every: 14, stopBelow: 100, times: TDS }).error), "3600 refused");
+  });
+  test("Amitriptyline 75 mg at night, 25% every 2 weeks: whole tablets, stops after 10 mg", () => {
+    const AMI = [{ id: "a50", type: "tablet", strength: 50, split: 1 }, { id: "a25", type: "tablet", strength: 25, split: 1 }, { id: "a10", type: "tablet", strength: 10, split: 1 }];
+    const r = G.percentage({ products: AMI, start: 75, percent: 25, every: 14, stopBelow: 10, times: ["night"] });
+    expectEq(doses(r), [75, 60, 50, 40, 30, 25, 20, 10], "a tablet dose just above the target is the gentler cut");
+    ok(r.steps.every(s => s.pairs.length === 1 && s.pairs[0].time === "night"), "all at night");
+    ok(!r.notes.some(n => /split across/.test(n)), "no splitting note for one dose");
+  });
+  test("Linear with times splits too (gabapentin 300 mg less every week)", () => {
+    const r = G.linear({ products: GABA, start: 1200, step: 300, every: 7, end: 300, times: TDS });
+    expectEq(r.steps.map(pairsText), ["m400 m400 n400", "m300 m300 n300", "m200 m200 n200", "m100 m100 n100"]);
   });
 
   // ---- Dates ----

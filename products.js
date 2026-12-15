@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v1.8: optional NZ product presets (data only).
+// Medication Tapering Calculator v1.9: optional NZ product presets (data only).
 // Choosing a preset fills in product rows; everything stays editable and free entry is always
 // available. Products are named by medicine, not brand: brands and funding change often, so the
 // presets carry only strengths, forms and splitting, and each note says to check the product
@@ -8,7 +8,12 @@
 //   Prednisone tablets and prednisolone oral liquid: Medsafe data sheets, read 15 Dec 2026.
 //   Antidepressants: the NZ product data of the Antidepressant Switch Planner v1.24 (Medsafe data
 //   sheets section 3, read 12 Dec 2026).
+//   Gabapentin, pregabalin, amitriptyline, nortriptyline: Medsafe data sheets and Pharmac notices,
+//   read 15 Dec 2026 (named in each preset's source).
 // Product fields are those of taper-engine.js: type, strength, split, concentration, measure, label.
+// builder (optional) sets "Build a taper" for the medicine: method, percent, every (days),
+// stopBelow (mg), allowOther, times (doses a day: "once", "night", "bd" or "tds"), maxPerWeek (mg).
+// SSRIs in Table 46-1 use the chapter 46 method instead (app.js).
 (function (root) {
   "use strict";
 
@@ -96,7 +101,56 @@
         { type: "capsule", strength: 37.5, label: "Venlafaxine XR" }
       ],
       note: `37.5, 75 and 150 mg modified-release capsules, swallowed whole (do not split). Venlafaxine is not in Table 46-1, so use "Percentage of the current dose" or "Same amount each time" in "Build a taper". Below 37.5 mg a compounded product arranged with a pharmacy is needed ("Other"); "Build a taper" can add it. Venlafaxine is known for withdrawal symptoms, so small late steps are worth planning. ${CHECK}`,
-      source: AD_SOURCE
+      source: AD_SOURCE,
+      builder: { method: "percentage" }
+    },
+    {
+      id: "amitriptyline",
+      name: "Amitriptyline",
+      products: [
+        { type: "tablet", strength: 50, split: 1, label: "Amitriptyline" },
+        { type: "tablet", strength: 25, split: 1, label: "Amitriptyline" },
+        { type: "tablet", strength: 10, split: 1, label: "Amitriptyline" }
+      ],
+      note: `10, 25 and 50 mg film-coated tablets, not scored, so set to whole tablets. Not in Table 46-1: "Build a taper" is set to 25% of the current dose every 2 weeks, once a day at night, stopping after 10 mg (the NHS Specialist Pharmacy Service suggests 25 to 50% steps for people at low risk of withdrawal, 10 to 20% for intermediate risk and 5 to 10% for high risk, every 2 to 4 weeks). For someone at higher risk (long use, past withdrawal symptoms, older or frail), use 10% and tick the compounded product for doses below 10 mg. ${CHECK}`,
+      source: "Medsafe amitriptyline tablet data sheet (revised 17 Mar 2025), read 15 Dec 2026",
+      builder: { method: "percentage", percent: 25, every: 14, stopBelow: 10, allowOther: false, times: "night" }
+    },
+    {
+      id: "nortriptyline",
+      name: "Nortriptyline",
+      products: [
+        { type: "tablet", strength: 25, split: 1, label: "Nortriptyline" },
+        { type: "tablet", strength: 10, split: 1, label: "Nortriptyline" }
+      ],
+      note: `10 and 25 mg film-coated tablets. Set to whole tablets: the 10 mg tablet is plain and the 25 mg tablet's score line "is not intended for breaking the tablet" (data sheet). Not in Table 46-1: "Build a taper" is set as for amitriptyline (25% every 2 weeks, once a day at night, stopping after 10 mg); use 10% and the compounded product for someone at higher risk of withdrawal. ${CHECK}`,
+      source: "Medsafe nortriptyline 10 and 25 mg tablet data sheet (revised 10 Aug 2026) and Pharmac nortriptyline brand-change notice, read 15 Dec 2026",
+      builder: { method: "percentage", percent: 25, every: 14, stopBelow: 10, allowOther: false, times: "night" }
+    },
+    {
+      id: "gabapentin",
+      name: "Gabapentin",
+      products: [
+        { type: "capsule", strength: 400, label: "Gabapentin" },
+        { type: "capsule", strength: 300, label: "Gabapentin" },
+        { type: "capsule", strength: 100, label: "Gabapentin" }
+      ],
+      note: `100, 300 and 400 mg capsules (whole capsules). Taken three times a day, no more than 12 hours apart (data sheet). "Build a taper" is set to 10% of the daily dose every 2 weeks, split morning, midday and night, flagging any step that cuts more than 300 mg a week (bpac 2024: 5 to 10% every 2 to 6 weeks, up to 25% if tolerated, usually no more than 300 mg a week). Each dose uses one capsule strength; the steps can be edited to mix them. No NZ oral liquid on file, so the taper ends at 100 mg. ${CHECK}`,
+      source: "Medsafe gabapentin 100, 300 and 400 mg capsule data sheet (revised 13 Jun 2024) and bpac \"Deprescribing gabapentinoids\" (Sep 2024), read 15 Dec 2026",
+      builder: { method: "percentage", percent: 10, every: 14, stopBelow: 100, allowOther: false, times: "tds", maxPerWeek: 300 }
+    },
+    {
+      id: "pregabalin",
+      name: "Pregabalin",
+      products: [
+        { type: "capsule", strength: 300, label: "Pregabalin" },
+        { type: "capsule", strength: 150, label: "Pregabalin" },
+        { type: "capsule", strength: 75, label: "Pregabalin" },
+        { type: "capsule", strength: 25, label: "Pregabalin" }
+      ],
+      note: `25, 75, 150 and 300 mg capsules (the strengths on Pharmac's notice; others are registered). Taken twice a day. "Build a taper" is set to 10% of the daily dose every 2 weeks, split morning and night, flagging any step that cuts more than 50 mg a week (bpac 2024: 5 to 10% every 2 to 6 weeks, usually no more than 50 to 100 mg a week). Each dose uses one capsule strength; the steps can be edited to mix them. A 20 mg/mL oral solution is registered in NZ: if one is available, add it as a liquid for smaller steps. ${CHECK}`,
+      source: "Medsafe pregabalin capsule data sheet (revised 3 Jun 2026), Pharmac pregabalin brand notice and pregabalin 20 mg/mL oral solution data sheet, and bpac \"Deprescribing gabapentinoids\" (Sep 2024), read 15 Dec 2026",
+      builder: { method: "percentage", percent: 10, every: 14, stopBelow: 25, allowOther: false, times: "bd", maxPerWeek: 50 }
     }
   ];
 

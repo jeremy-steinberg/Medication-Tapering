@@ -1,4 +1,4 @@
-/* Medication Tapering Calculator v1.8. Every rule is scoped to #taperingCalculator except the page
+/* Medication Tapering Calculator v1.9. Every rule is scoped to #taperingCalculator except the page
    reset, which only affects this document (the calculator runs in its own iframe on the site).
    Do not size anything with vh or a percentage of the viewport: inside the iframe the viewport is
    the frame, so the frame height would never settle (see frame-height.js). */
@@ -307,8 +307,13 @@ body { padding: 4px; } /* room for the container's shadow */
   #taperingCalculator .taperStep .tc-select { padding-right: 26px; }
   #taperingCalculator .taperStep .tc-step-head { margin-bottom: 4px; }
   #taperingCalculator .taperStep .removeButtonContainer button { margin: 2px 0 0; padding: 6px 10px; font-size: 14px; }
-  #taperingCalculator .doseTimePair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
-  #taperingCalculator .doseTimePair .tc-remove-pair { grid-column: 1 / -1; margin: 0 0 6px; padding: 6px 10px; font-size: 14px; }
+  /* Each dose-time pair on one row: dose, time, then a small remove button (v1.9: gabapentin and
+     pregabalin tapers use two or three pairs a step). */
+  #taperingCalculator .taperStep .tc-times { grid-column: 1 / -1; }
+  #taperingCalculator .doseTimePair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) 76px; gap: 0 8px; align-items: end; padding: 4px 0; }
+  #taperingCalculator .doseTimePair label { min-height: 0; }
+  #taperingCalculator .doseTimePair .input-group { margin-bottom: 0; }
+  #taperingCalculator .doseTimePair .tc-remove-pair { margin: 0 0 4px; padding: 3px 6px; font-size: 12px; line-height: 1.2; white-space: normal; }
 }
 
 /* Credit and version */

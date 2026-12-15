@@ -1,6 +1,6 @@
 # Medication Tapering Calculator
 
-A web tool that helps prescribers build a tapering schedule: for example a prednisone wean, or a slow hyperbolic taper off an antidepressant. It works out the steps, total quantities to prescribe, a sig, and a dated schedule for the patient.
+A web tool that helps prescribers build a tapering schedule: for example a prednisone wean, a slow hyperbolic taper off an antidepressant, or a gabapentin or pregabalin taper split across the day. It works out the steps, total quantities to prescribe, a sig, and a dated schedule for the patient.
 
 Live at https://www.jackofallorgans.com/tapering/ (shortcode `[tapering_calculator]`, served by the Medical Calculators WordPress plugin from the folder `tapering-calculator`).
 
@@ -11,7 +11,7 @@ Live at https://www.jackofallorgans.com/tapering/ (shortcode `[tapering_calculat
 | `index.html`, `styles.css`, `app.js` | The calculator page: form, results, printable handout and clinical note. Runs inside an iframe on the site; no external scripts. |
 | `taper-engine.js` | Calculations: pure functions, no page access. |
 | `products.js` | Optional NZ product presets by generic name (no brands), each with its source and check date (data only). |
-| `generators.js` | "Build a taper": linear, percentage (hyperbolic) and chapter 46 SSRI generators (pure functions, with Table 46-1). |
+| `generators.js` | "Build a taper": linear, percentage (hyperbolic), chapter 46 SSRI and ESE/ES 2024 steroid generators (pure functions, with Table 46-1); linear and percentage can split each day's dose across set times. |
 | `wordpress.html`, `calculator.json`, `frame-height.js`, `wordpress-embed.js` | Website embedding (Medical Calculators plugin, iframe pattern with the frame-height handshake). |
 | `tests/test.html`, `tests/app-test.html` | Engine tests and page tests. Open them over http (see below). |
 | `docs/IMPROVEMENT-PLAN.md` | The plan for v2.0: problems found, design, phases and decisions. |
