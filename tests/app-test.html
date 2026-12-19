@@ -181,7 +181,9 @@
     addStd(5,1,7,2);
     click(products()[1].querySelector(".tc-remove-product"));
     eq(products().length, 2, "still there");
-    ok(/Product 2 is used by step 1/.test($("#formMessages").textContent), "message");
+    ok(/Product 2 can't be removed yet: step 1 uses it/.test($("#formMessages").textContent), "message");
+    const msg = products()[1].querySelector(".tc-product-msg");
+    ok(msg && !msg.hidden && /step 1 uses it/.test(msg.textContent), "v2.3: said beside the product too");
     choose(steps()[0].querySelector(".tc-product-select"), products()[0].dataset.id);
     click(products()[1].querySelector(".tc-remove-product"));
     eq(products().length, 1, "removed");
@@ -424,12 +426,14 @@
     click("#genPreviewButton");
     ok(/already below the dose to stop below/.test($("#genMessages").textContent), "the preset's 10 mg stop is explained, not a one-step taper: " + $("#genMessages").textContent);
     type($("#genStopBelow"), 0.1);
-    $("#genAllowOther").checked = false; $("#genAllowOther").dispatchEvent(new W.Event("change", { bubbles: true }));
+    $("#genAllowOther").checked = true; $("#genAllowOther").dispatchEvent(new W.Event("change", { bubbles: true }));
+    const before = products().length;
     click("#genPreviewButton");
     ok(!$("#genPreview").hidden, "preview shown: " + $("#genMessages").textContent);
     ok($$("#genPreview tbody tr").length > 30, `${$$("#genPreview tbody tr").length} steps`);
     applyBuilt();
     ok($("#formMessages").hidden, "no problems: " + $("#formMessages").textContent);
+    eq(products().length, before, "v2.3: no compounded product added beside the liquid, even with the box ticked");
     eq(steps()[0].querySelector(":scope > .tc-perday .tc-dose").value, "5", "first dose");
     ok(/0\.1 mL/.test(out().sig), "ends on 0.1 mL: " + out().sig.slice(-200));
   });

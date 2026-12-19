@@ -638,23 +638,29 @@
     expectEq(r.steps, []);
     ok(/200 steps or more/.test(r.error), r.error);
   });
-  test("v2.3: amitriptyline 5 mg, very slow liquid taper (5% every 4 weeks to 0.1 mg) can be planned", () => {
+  test("v2.3: amitriptyline 5 mg, very slow liquid taper (5% every 4 weeks to 0.1 mg) uses the liquid only", () => {
     const l = { ...liq(1, 0.1), medicine: "Amitriptyline" };
-    const r = G.percentage({ products: [l], start: 5, percent: 5, every: 28, stopBelow: 0.1, allowOther: true, times: ["night"] });
+    for (const allowOther of [true, false]) {
+      const r = G.percentage({ products: [l], start: 5, percent: 5, every: 28, stopBelow: 0.1, allowOther, times: ["night"] });
+      ok(!r.error, r.error);
+      expectEq(doses(r)[0], 5);
+      expectEq(doses(r).at(-1), 0.1);
+      ok(falling(r), "falls every step");
+      ok(r.steps.every(s => s.productId === "l1") && !r.needOther.length, `allowOther ${allowOther}: no compounded product beside the liquid`);
+      ok(r.cautions.some(c => /finer measuring step or a weaker liquid/.test(c)), "larger cuts at 0.1 mL are cautions");
+    }
+  });
+  test("v2.3: more than 60 steps can be planned (10 mg less 5% to 0.1 mg, compounded below the tablet)", () => {
+    const r = G.percentage({ products: [{ id: "t", type: "tablet", strength: 10, split: 1 }], start: 10, percent: 5, every: 28, stopBelow: 0.1, allowOther: true });
     ok(!r.error, r.error);
     ok(r.steps.length > 60 && r.steps.length < 200, `${r.steps.length} steps`);
-    expectEq(doses(r)[0], 5);
     expectEq(doses(r).at(-1), 0.1);
-    ok(falling(r), "falls every step");
-    const plain = G.percentage({ products: [l], start: 5, percent: 5, every: 28, stopBelow: 0.1, allowOther: false, times: ["night"] });
-    ok(!plain.error && plain.steps.every(s => s.productId === "l1"), "liquid only, measurable doses");
   });
-  test("v2.3: a small percentage never stalls on 2-figure rounding (0.49 mg less 1% is 0.48 mg, not 0.4 mg)", () => {
-    const r = G.percentage({ products: [liq(1, 0.1)], start: 5, percent: 1, every: 28, stopBelow: 0.5, allowOther: true });
+  test("v2.3: a small percentage never stalls on 2-figure rounding (0.49 mg less 1% is 0.48 mg)", () => {
+    const r = G.percentage({ products: [{ id: "t", type: "tablet", strength: 10, split: 1 }], start: 10, percent: 1, every: 28, stopBelow: 0.5, allowOther: true });
     ok(!r.error, r.error);
-    const d = doses(r);
-    expectEq(d.slice(-6), [0.55, 0.54, 0.53, 0.52, 0.51, 0.5], "0.01 mg steps at the end");
-    ok(!d.includes(0.4), "no jump to the liquid's 0.4 mg");
+    expectEq(doses(r).slice(-6), [0.55, 0.54, 0.53, 0.52, 0.51, 0.5], "0.01 mg steps at the end");
+    ok(falling(r), "falls every step");
   });
   test("v2.3: a current dose below the dose to stop below is refused, not a one-step taper", () => {
     const r = G.percentage({ products: [liq(1, 0.1)], start: 5, percent: 25, every: 14, stopBelow: 10, allowOther: false });

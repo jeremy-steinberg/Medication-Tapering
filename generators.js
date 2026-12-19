@@ -390,7 +390,12 @@
           own = r6(Math.max(0.1, Math.round((prev - unit) / unit) * unit));
         }
         const smallest = Math.min(...usable(o.products).map(unitOf));
-        const far = !pick || target < smallest - EPS || cutOf(prev, pick.dose) > maxCut + EPS;
+        // v2.3: with a liquid entered, a compounded product only takes over where nothing entered can
+        // give a dose at all. A cut the liquid's measuring step makes larger than asked for is a
+        // caution instead: a second compounded product beside the liquid only confused the plan
+        // (Jeremy, amitriptyline 1 mg/mL liquid from 5 mg).
+        const hasLiquid = usable(o.products).some(p => p.type === "liquid");
+        const far = !pick || target < smallest - EPS || (!hasLiquid && cutOf(prev, pick.dose) > maxCut + EPS);
         if (far && own < prev - EPS) {
           needOther.push(steps.length);
           steps.push({ productId: null, dose: own, frequency: 1, duration: o.every });
@@ -419,7 +424,7 @@
       if (!push(target)) { notes.push(`No dose below ${fmt(before)} mg can be given with these products, so the taper stops there. Add a smaller tablet or a liquid to go further.`); break; }
       if (prev < o.stopBelow - EPS) { steps.pop(); prev = before; break; } // the nearest dose that can be given is already below it
       const cut = cutOf(before, prev);
-      if (cut > maxCut + EPS) cautions.push(`Step ${steps.length}: ${fmt(before)} → ${fmt(prev)} mg is a ${Math.round(cut)}% cut, more than the ${fmt(o.percent)}% asked for, because the products can't give anything closer${o.allowOther ? "" : " (tick the compounded product to use one instead)"}.`);
+      if (cut > maxCut + EPS) cautions.push(`Step ${steps.length}: ${fmt(before)} → ${fmt(prev)} mg is a ${Math.round(cut)}% cut, more than the ${fmt(o.percent)}% asked for, because the products can't give anything closer${usable(o.products).some(p => p.type === "liquid") ? " (a finer measuring step or a weaker liquid gives smaller steps)" : o.allowOther ? "" : " (tick the compounded product to use one instead)"}.`);
     }
     if (needOther.length) notes.push(`The products entered can't give ${needOther.length === 1 ? "one dose" : `${needOther.length} doses`} (rounded to 2 significant figures, or to 5 mg from 100 mg). An "Other" product (a liquid or compounded product arranged with a pharmacy) is used for ${needOther.length === 1 ? "it" : "them"}: describe it (form, strength, how often, and for a modified-release medicine whether it is modified-release) before printing.`);
     return { steps, notes, cautions, needOther, error: null };

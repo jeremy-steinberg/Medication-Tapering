@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v2.2: page logic (products, steps, results, handout, clinical note).
+// Medication Tapering Calculator v2.3: page logic (products, steps, results, handout, clinical note).
 // Calculations are in taper-engine.js. Nothing entered leaves the browser.
 (function () {
   "use strict";
@@ -79,6 +79,8 @@
       el.querySelector(".tc-product-name").textContent = productName(el, i);
       el.querySelector(".tc-remove-product").hidden = els.length < 2;
       el.querySelector(".tc-remove-product").setAttribute("aria-label", `Remove product ${i + 1}`);
+      const msg = el.querySelector(".tc-product-msg");
+      if (msg) msg.hidden = true; // the "can't be removed yet" message (v2.3) goes once anything changes
     });
     const options = els.map((el, i) => ({ id: el.dataset.id, text: productName(el, i) }));
     // Two or more tablet or capsule strengths can be combined in one dose (v2.0), within one
@@ -237,7 +239,19 @@
     const users = stepEls().map((s, i) => (s.querySelector(".tc-product-select").value === id ? i + 1 : 0)).filter(Boolean);
     if (users.length) {
       const index = productEls().indexOf(el) + 1;
-      listInto($("#formMessages"), [`Product ${index} is used by step${users.length > 1 ? "s" : ""} ${users.join(", ")}. Choose another product for ${users.length > 1 ? "those steps" : "that step"} first.`]);
+      // v2.3: said beside the product, not only in the form messages far down the page (where it
+      // went unseen, so Remove seemed to do nothing).
+      const text = `Product ${index} can't be removed yet: step${users.length > 1 ? "s" : ""} ${users.join(", ")} use${users.length > 1 ? "" : "s"} it. Choose another product for ${users.length > 1 ? "those steps" : "that step"} in the taper schedule first, or build the taper again without it.`;
+      let msg = el.querySelector(".tc-product-msg");
+      if (!msg) {
+        msg = document.createElement("div");
+        msg.className = "tc-messages tc-product-msg";
+        msg.setAttribute("role", "alert");
+        el.querySelector(".tc-product-head").after(msg);
+      }
+      listInto(msg, [text]);
+      msg.hidden = false;
+      listInto($("#formMessages"), [text]);
       return;
     }
     el.remove();
@@ -616,7 +630,7 @@
       plan.products.forEach((p, i) => {
         if (p.type !== "other" || !used.has(p.id)) return;
         const label = p.label.trim();
-        if (!label || label === OTHER_LABEL || !/\d/.test(label) || label.replace(/[^a-z]/gi, "").length < 4) messages.push(`Product ${i + 1} is a compounded or other product. In its name, describe what the pharmacy will make: the form and strength (for example "citalopram 2 mg/mL oral liquid") before printing or copying.`);
+        if (!label || label === OTHER_LABEL || !/\d/.test(label) || label.replace(/[^a-z]/gi, "").length < 4) messages.push(`Product ${i + 1} is a compounded or other product. In its Name box, replace "${OTHER_LABEL}" with what the pharmacy will make: the medicine, form and strength (for example "citalopram 2 mg/mL oral liquid") before printing or copying.`);
         else if (E.medicineKey(p) === "venlafaxine" && !RELEASE.test(label)) messages.push(`Product ${i + 1}: say whether the venlafaxine product is modified-release or immediate-release (for example "venlafaxine 10 mg modified-release capsules, compounded") before printing or copying.`);
       });
       const days = plan.steps.reduce((sum, st) => sum + st.duration, 0);
