@@ -1,4 +1,4 @@
-// Medication Tapering Calculator v2.2: optional NZ product presets (data only).
+// Medication Tapering Calculator v2.3: optional NZ product presets (data only).
 // Choosing a preset fills in product rows; everything stays editable and free entry is always
 // available. Products are named by medicine, not brand: brands and funding change often, so the
 // presets carry only strengths, forms and splitting, and each note says to check the product
@@ -123,7 +123,7 @@
         { type: "tablet", strength: 25, split: 1, label: "Amitriptyline" },
         { type: "tablet", strength: 10, split: 1, label: "Amitriptyline" }
       ],
-      note: `10, 25 and 50 mg film-coated tablets, not scored, so set to whole tablets. Not in Table 46-1: "Build a taper" is set to 25% of the current dose every 2 weeks, once a day at night, stopping after 10 mg (the NHS Specialist Pharmacy Service suggests 25 to 50% steps for people at low risk of withdrawal, 10 to 20% for intermediate risk and 5 to 10% for high risk, every 2 to 4 weeks). For someone at higher risk (long use, past withdrawal symptoms, older or frail), use 10% and tick the compounded product for doses below 10 mg. ${CHECK}`,
+      note: `10, 25 and 50 mg film-coated tablets, not scored, so set to whole tablets. Not in Table 46-1: "Build a taper" is set to 25% of the current dose every 2 weeks, once a day at night, stopping after 10 mg (the NHS Specialist Pharmacy Service suggests 25 to 50% steps for people at low risk of withdrawal, 10 to 20% for intermediate risk and 5 to 10% for high risk, every 2 to 4 weeks). For someone at higher risk (long use, past withdrawal symptoms, older or frail), use 10% and tick the compounded product for doses below 10 mg. For a slow liquid taper (for example from 5 mg), add a liquid product (a compounded oral liquid: its concentration, such as 1 mg/mL, and the smallest volume that can be measured), set the current dose, and lower "Stop once the dose would fall below" from 10 mg (for example to 0.5 or 0.1 mg). ${CHECK}`,
       source: "Medsafe amitriptyline tablet data sheet (revised 17 Mar 2025), read 15 Dec 2026",
       builder: { method: "percentage", percent: 25, every: 14, stopBelow: 10, allowOther: false, times: "night" }
     },
@@ -135,7 +135,7 @@
         { type: "tablet", strength: 25, split: 1, label: "Nortriptyline" },
         { type: "tablet", strength: 10, split: 1, label: "Nortriptyline" }
       ],
-      note: `10 and 25 mg film-coated tablets. Set to whole tablets: the 10 mg tablet is plain and the 25 mg tablet's score line "is not intended for breaking the tablet" (data sheet). Not in Table 46-1: "Build a taper" is set as for amitriptyline (25% every 2 weeks, once a day at night, stopping after 10 mg); use 10% and the compounded product for someone at higher risk of withdrawal. ${CHECK}`,
+      note: `10 and 25 mg film-coated tablets. Set to whole tablets: the 10 mg tablet is plain and the 25 mg tablet's score line "is not intended for breaking the tablet" (data sheet). Not in Table 46-1: "Build a taper" is set as for amitriptyline (25% every 2 weeks, once a day at night, stopping after 10 mg); use 10% and the compounded product for someone at higher risk of withdrawal. For a slow liquid taper, add a liquid product and lower "Stop once the dose would fall below" from 10 mg, as for amitriptyline. ${CHECK}`,
       source: "Medsafe nortriptyline 10 and 25 mg tablet data sheet (revised 10 Aug 2026) and Pharmac nortriptyline brand-change notice, read 15 Dec 2026",
       builder: { method: "percentage", percent: 25, every: 14, stopBelow: 10, allowOther: false, times: "night" }
     },
