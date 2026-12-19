@@ -284,7 +284,7 @@
     ok(/take 10 mg a day/.test(h.textContent) && /call 111/.test(h.textContent), "sick-day advice");
     const ticks = Array.from(h.querySelectorAll(".tc-h-ticktable tbody tr")).map(tr => tr.cells[0].textContent);
     eq(ticks, ["27-02-2027", "28-02-2027", "01-03-2027", "02-03-2027", "03-03-2027"], "one line a day across the month end");
-    ok(/v2\.2 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
+    ok(/v2\.3 \(jackofallorgans\.com\)/.test(h.textContent), "version in the footer");
   });
 
   await test("Clinical note: copied, shown, and includes dates, sig, dispense and steps", async () => {
@@ -415,6 +415,23 @@
     ok($("#formMessages").hidden, "no problems");
     eq(products().length, 4, "three capsule strengths and an 'other' product");
     ok(/^Take 1 × 150 mg capsule \(150 mg\) once a day for 28 days, then 135 mg \(as labelled, Liquid or compounded product from a pharmacy\) once a day for 28 days, then 120 mg .* then 1 × 75 mg capsule \+ 1 × 37\.5 mg capsule \(112\.5 mg\)/.test(out().sig), "v2.1: 10% cuts, compounded where the capsules would cut more than 15%: " + out().sig.slice(0, 260));
+  });
+
+  await test("v2.3: amitriptyline 5 mg, very slow liquid taper (5% every 4 weeks to 0.1 mg) builds and applies", () => {
+    choose($("#presetSelect"), "amitriptyline"); click("#addPresetButton");
+    product(products().length + 1, { medicine: "Amitriptyline", type: "liquid", concentration: 1, measure: 0.1 });
+    type($("#genStart"), 5); type($("#genPercent"), 5); type($("#genEvery"), 28);
+    click("#genPreviewButton");
+    ok(/already below the dose to stop below/.test($("#genMessages").textContent), "the preset's 10 mg stop is explained, not a one-step taper: " + $("#genMessages").textContent);
+    type($("#genStopBelow"), 0.1);
+    $("#genAllowOther").checked = false; $("#genAllowOther").dispatchEvent(new W.Event("change", { bubbles: true }));
+    click("#genPreviewButton");
+    ok(!$("#genPreview").hidden, "preview shown: " + $("#genMessages").textContent);
+    ok($$("#genPreview tbody tr").length > 30, `${$$("#genPreview tbody tr").length} steps`);
+    applyBuilt();
+    ok($("#formMessages").hidden, "no problems: " + $("#formMessages").textContent);
+    eq(steps()[0].querySelector(":scope > .tc-perday .tc-dose").value, "5", "first dose");
+    ok(/0\.1 mL/.test(out().sig), "ends on 0.1 mL: " + out().sig.slice(-200));
   });
 
   await test("Gabapentin preset (v1.9): three times a day, applied in the set-times style", () => {
@@ -697,8 +714,8 @@
     const d = new Date();
     const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     eq($("#startDatePicker").value, iso, "start date");
-    ok(/\(v2\.2\)/.test(D.title), "title version");
-    ok(/v2\.2, revised/.test($("#calc_source").textContent), "footer version");
+    ok(/\(v2\.3\)/.test(D.title), "title version");
+    ok(/v2\.3, revised/.test($("#calc_source").textContent), "footer version");
   });
 
   const failed = results.filter(r => !r.ok);
